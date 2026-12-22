@@ -29,6 +29,15 @@ adapter. Added the cross-cutting rules **R-ATOMIC** (draft state + audit in one
 transaction) and **R-VERIFY** (what counts as a successful handoff). Statuses were
 re-checked against the repository (§7). Task IDs are unchanged; S5.2 moved into Core.
 
+**Revision 3 (2026-12-22, approved by owner):** decided D2 (whisper.cpp), D3a
+(PostgreSQL, now), D3b (Render), D4 (Google sign-in limited to the
+`dipseacapital.com` Workspace + TOTP; no passwords). D1 is answered (Silexx
+`CreateOrder` with route `STAGE`), but **there is no certification access, only
+production credentials**, so nothing connects to Silexx: the adapter is built and
+tested against a docs-faithful stub and stays locked (new S5.2a). New tasks S1.7
+(Postgres port) and S3.8 (UI variants). The working order is §6 "Revision 3 build
+sequence".
+
 ---
 
 ## 1. Assessment
@@ -113,11 +122,11 @@ Ordered by how much work they block. Code tasks that depend on them say so.
 
 | ID | Decision | Blocks | Recommendation |
 |---|---|---|---|
-| **D1** | Does Silexx have an official API/SDK that populates a draft ticket **without submitting**? Does it support idempotency keys, ticket lookup by ID or client key, and reading back ticket fields and status? | S5.2 → **pilot** and release | Ask Cboe now; it's the critical path. **If no such API exists, the product changes** (e.g. the app shows a structured ticket the trader keys in by hand). Decide that before Phase 3. The lookup/read-back answer sets how strong R-VERIFY can be |
-| **D2** | Speech recognition: self-hosted Whisper, or explicitly approve Web Speech (Google) for a pilot? | S3.6 (Core voice) | Self-hosted whisper.cpp. Until then, Core runs on manual text entry and Web Speech stays dev-only |
-| **D3a** | Storage engine | S1.2, S1.4, S1.5 (R-ATOMIC needs transactions) | **Decide now: PostgreSQL** (already proposed; one store for drafts, audit, settings, history). Runs in Docker locally regardless of hosting |
-| D3b | Hosting provider | S4.6 | Company infra, Docker images. Needed before the pilot, not before Phase 1 code |
-| **D4** | SSO provider (OIDC/SAML) and group → role mapping | S4.1, S4.2 | OIDC authorization-code flow, server session in an httpOnly cookie |
+| **D1** | Does Silexx have an official API/SDK that populates a draft ticket **without submitting**? Does it support idempotency keys, ticket lookup by ID or client key, and reading back ticket fields and status? | S5.2 → **pilot** and release | **Answered 2026-12-22:** `CreateOrder` with route `STAGE` holds the order unrouted; token login (1 h); 200 req/min; no documented idempotency key; order lookup exists. Certification access still missing, so S5.2 stays blocked and S5.2a is built against a stub. Original note: Ask Cboe now; it's the critical path. **If no such API exists, the product changes** (e.g. the app shows a structured ticket the trader keys in by hand). Decide that before Phase 3. The lookup/read-back answer sets how strong R-VERIFY can be |
+| **D2** | Speech recognition: self-hosted Whisper, or explicitly approve Web Speech (Google) for a pilot? | S3.6 (Core voice) | **Decided 2026-12-22:** self-hosted whisper.cpp. Until then, Core runs on manual text entry and Web Speech stays dev-only |
+| **D3a** | Storage engine | S1.2, S1.4, S1.5 (R-ATOMIC needs transactions) | **Decided 2026-12-22: PostgreSQL** (S1.7) (already proposed; one store for drafts, audit, settings, history). Runs in Docker locally regardless of hosting |
+| D3b | Hosting provider | S4.6 | **Decided 2026-12-22:** Render (Docker web service + Render Postgres, managed HTTPS) |
+| **D4** | SSO provider (OIDC/SAML) and group → role mapping | S4.1, S4.2 | **Decided 2026-12-22:** Google OIDC (authorization code + PKCE), Workspace `hd` = `dipseacapital.com`, admin allowlist, then TOTP; no password login. Roles: `admin` flag only until S4.2 |
 | **D5** | Silexx-required fields: TIF values, account selection, short sale vs. sell, buy-to-cover, options open/close | S1.1 final schema, S5.2 | Model them now as optional typed fields; mark required after D1 |
 | **D6** | Transcript retention in audit (store text? hash only? N days?) | S1.5 schema | Store the transcript in the audit record with a separate retention class; never store audio |
 | **D7** | Sanity-check thresholds and which settings users may change | S1.3 config values | Ship the mechanism with **no default limits** (spec: don't invent limits); an admin sets values |
@@ -312,6 +321,15 @@ didn't create; (b) any edit after confirm requires re-confirm; (c) user A gets 4
 on user B's draft; (d) a failed audit insert leaves the draft unchanged;
 (e) concurrent confirm + edit → exactly one wins.
 
+**S1.7 ⬜ [Core, added Revision 3] PostgreSQL port.** After S1.5, S1.2. Replace the
+JSON-snapshot store with Postgres (Docker locally, Render Postgres hosted):
+versioned migrations; drafts, audit, users, backup codes and sessions in tables;
+every transition and its audit row in one transaction (R-ATOMIC); the app's DB role
+may only INSERT/SELECT on the audit table; `audit:verify` reads Postgres.
+*Accept:* the whole server suite runs against Postgres; a forced failure mid-
+transaction leaves neither the state change nor the audit row; an UPDATE or DELETE
+on the audit table by the app role is refused.
+
 **S1.3 ⬜ [Core] Validation service.** After S1.1.
 Required fields per order type and asset class. Blocking errors vs. warnings.
 Configurable sanity checks (max qty, max notional, price distance from a reference)
@@ -449,6 +467,15 @@ text entry stays usable. If D2 slips, Core ships text-only and this becomes the
 first V1 item.
 *Accept:* e2e with a fixture clip; a test asserts no audio file is persisted.
 
+**S3.8 ⬜ [Core, added Revision 3] UI variants.** After S3.1. Three designs on the
+same API, switchable with `?ui=a|b|c`: A dense dark trading terminal, B clean
+cards, C voice-first split screen (transcript left, ticket right). Each keeps the
+safety UI (draft-only warning, readback sentence, explicit confirm never
+auto-focused, R-VERIFY state copy, session-ended notice). The owner picks one; the
+other two are deleted.
+*Accept:* the full Playwright suite passes against each variant; screenshots of all
+three for the choice; after the choice only one remains.
+
 **S3.7 ⬜ [V1] Voice corrections to existing drafts.** After S3.1, S2.4.
 "Make that 200" applies to the only open draft or asks which; never edits several.
 *Accept:* e2e for one draft and for the ambiguous two-draft case.
@@ -458,8 +485,31 @@ first V1 item.
 **S4.1 ⬜ [Core] SSO.** After D4. OIDC login, server session cookie, fail closed.
 When a session expires, drafts are kept and confirm/handoff are disabled until re-login.
 *Groundwork:* JWT middleware gives per-request `userId`; replaced, not extended.
-*Accept:* no session → 401 everywhere except health; expiry mid-review blocks
-confirm, and drafts survive re-login.
+*Interim (added 2026-12-22, superseded the same day by Revision 3):* password +
+TOTP bridge. Its TOTP, session, rate-limit, Origin-check, security-header and
+audit layers are kept; the password step is removed.
+*Revision 3 scope (D4 decided):* **Sign in with Google, then TOTP; no passwords.**
+- Google OIDC authorization-code flow with PKCE, `state` and `nonce`, using
+  `openid-client`. The ID token must have `email_verified`, `hd` =
+  `dipseacapital.com` and an email ending in `@dipseacapital.com`; the Google
+  Cloud project is created inside the Workspace with an **Internal** consent screen.
+- **Allowlist:** a Google identity gets in only if an admin added that email first.
+  Otherwise refused and audited (`AUTH_DOMAIN_REJECTED`, `AUTH_NOT_ALLOWLISTED`).
+- **TOTP is always required** after Google; QR enrollment on first sign-in, issuer
+  "Voice Order Entry"; 10 single-use backup codes (stored hashed) shown once at
+  enrollment; lockout counts wrong codes.
+- **Admin page:** add users (Google email + admin flag), reset TOTP, unlock,
+  disable. Kill-switch and user-management actions require a fresh TOTP code
+  (step-up).
+- **Bootstrap:** `npm run user -- add <email> --admin` from the server shell (local
+  or Render shell). No self-sign-up.
+- Sessions server-side in Postgres (S1.7), opaque httpOnly SameSite cookie, idle +
+  absolute timeout, rotated after MFA. Tests and e2e use a mock OIDC provider; no
+  sign-in bypass exists in any deployed build. No tokens or secrets are logged.
+*Accept:* no session → 401 everywhere except health and the auth endpoints; a
+non-`dipseacapital.com` or non-allowlisted Google identity is refused; a Google
+login without TOTP gets no session; a backup code works once; step-up is enforced
+on admin actions; expiry mid-review blocks confirm, and drafts survive re-login.
 
 **S4.2 ⬜ [Core: scoping · V1: roles] Roles + scoping.** After S4.1.
 Core: every draft, history and audit query is scoped to the session user.
@@ -481,6 +531,12 @@ documented rollback. Encrypted automated backups plus one tested restore; after 
 restore, the startup sweep moves in-progress handoffs to `uncertain` and nothing is
 re-sent; `audit:verify` passes on the restored DB.
 *Accept:* fresh staging deploy from CI; restore drill documented with times.
+*Revision 3 (D3b = Render):* Docker image + `render.yaml` blueprint (web service +
+Render Postgres), managed HTTPS on `onrender.com`, secrets only in the Render
+dashboard, migrations on deploy, health check, `COOKIE_SECURE`/HSTS/`ALLOWED_ORIGINS`
+set to the Render URL, `SILEXX_MODE=off` with no Silexx credentials on Render.
+Local HTTPS via mkcert so dev matches hosted. Backups/restore drill stay in scope
+for the pilot, not this sprint.
 
 **S4.3 ⬜ [V1] Settings + history.** After S1.2, S4.1. Per-user defaults seeded from
 built-ins (seeding never overwrites saved values). Drafts snapshot the settings
@@ -501,6 +557,28 @@ behaviour, not documentation. Implement read-back if the API allows it.
 read-back (or a manual check, if there's no lookup) shows it **populated with
 matching fields and not submitted**; a forced timeout produces `uncertain` and
 reconciles correctly.
+
+**S5.2a ⬜ [Core, added Revision 3] Silexx adapter, built but locked.** After S1.4.
+There is no certification access, so nothing in this task connects to Silexx.
+- Credentials `SILEXX_USERNAME`, `SILEXX_PASSWORD`, `SILEXX_ACCOUNT_ID`,
+  `SILEXX_HOST` are empty placeholders; never logged, sent to the client, or
+  audited; missing → the adapter refuses to enable.
+- `SILEXX_MODE` = `off` (default) | `dry_run` (build and show the exact request,
+  send nothing) | `stub` | `live`. `live` additionally needs an explicit unlock
+  setting and is not enabled by this task; production hosts are refused unless
+  unlocked.
+- Docs-shaped stub: login → 1 h token, `CreateOrder`, order lookup, error
+  responses, 200 req/min limit, timeout and expired-token modes.
+- Mapping OrderDraft ↔ `CreateOrder` (`SIDE_*`, `ORD_TYPE_*`, `TIF_*`, `price`,
+  aux price, `account_id`) and responses → R-VERIFY states.
+- Last-line guards: route is always `STAGE`; `MANUAL` and `parent_ord_id` are
+  never sent; kill switch honoured. Single shared token with proactive refresh.
+- No idempotency key exists: never auto-retry; after a timeout, look the order up;
+  if still unknown → `uncertain`.
+*Accept:* contract tests check every request against the documented field names
+and enums; guard tests (route ≠ STAGE, MANUAL, `parent_ord_id`, production host,
+missing credentials) all refuse; the S3.4 e2e passes against the stub; `dry_run`
+shows the request on the card and sends nothing.
 
 **S5.1 ⬜ [Core if S3.6 ships] Audio eval** (was M4.1/M4.3/M4.5). After S3.6, D10
 consent policy. ≥100 clips, ≥3 speakers, noise subset; WER and audio-to-draft vs.
@@ -531,6 +609,28 @@ D1 ─────────────────────────�
 D4 → S4.1 → S4.2(scoping) ; D3b → S4.6 ; D2 → S3.6 → S5.1 ┴→ S5.3 → S5.4 = PILOT
 V1 after pilot: S2.5 → S3.1(multi) ; S2.6 ; S3.7 ; S4.2(roles) → S4.4 ; S4.3 ; S4.5(dashboard)
 ```
+
+### Revision 3 build sequence (approved 2026-12-22)
+
+Worked in this order; estimates are rough. Phases 0–5 are the 24-hour target
+(≈24–32 h); 6–7 likely land after it.
+
+| # | Work | Tasks | Est. |
+|---|---|---|---|
+| 0 | Commit interim auth, merge branches into `main` | S4.1 interim, S0.2 | ~1 h |
+| 1 | PostgreSQL port | S1.7 | 4–6 h |
+| 2 | Google sign-in + TOTP, no passwords | S4.1 | 5–7 h |
+| 3 | Render + HTTPS | S4.6 (Rev 3 part) | 3–4 h |
+| 4 | Silexx adapter, built but locked | S5.2a | 6–8 h |
+| 5 | UI variants A/B/C, owner picks one | S3.8 | 5–6 h |
+| 6 | Parsing quality + "did you mean" symbols | S2.2–S2.4 | 4–5 h |
+| 7 | Self-hosted voice | S3.6 | ~4 h |
+| 8 | Optional: status report + demo recording | — | — |
+
+Owner actions: Docker Desktop (phase 1); Google Cloud project inside the
+Workspace + OAuth client (phase 2); Render account linked to the repo (phase 3).
+Standing constraints: nothing connects to Silexx; never production Silexx hosts;
+no audio stored (INV-11); never submit (INV-1).
 
 **The pilot depends on the real Silexx adapter.** The pilot gate is **all Core tasks,
 including S5.2**. The stub can't show that a ticket actually lands as an unsubmitted
@@ -630,3 +730,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-10-26 | M1.4 | 463 cases (289 dev / 174 heldout); smallest heldout category n = 10; regeneration byte-identical |
 | 2026-10-26 | M1.5 | v2 dev 94.5%, heldout 94.3%; v1 results moved to `results/archive/` |
 | 2026-10-28 | S0.1 | Spec renamed to `DESIGN_DOC.md`; `setup.md`, `DESIGN.md`, `docs/ROADMAP.md`, `docs/PLAN.md` deleted |
+| 2026-12-22 | S4.1 (interim) | Password + TOTP MFA, server-side cookie sessions, lockout, login rate limit, origin check, security headers. Server jest 112/112 (22 new auth), Playwright 10/10, build + lint clean; live smoke through Vite proxy: 401 → enroll → session → 403 foreign origin → 401 after logout; `audit:verify` ok |
