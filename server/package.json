@@ -13,20 +13,21 @@
     "eval": "tsx eval/run.mts",
     "eval:generate": "tsx eval/generate.mts",
     "audit:verify": "tsx scripts/audit-verify.mts",
-    "silexx:stub": "node scripts/silexx-stub.mjs"
+    "silexx:stub": "node scripts/silexx-stub.mjs",
+    "user": "tsx scripts/user-admin.mts"
   },
   "dependencies": {
     "@silexx/shared": "*",
     "dotenv": "^16.4.0",
     "express": "^4.19.0",
     "express-rate-limit": "^7.3.0",
-    "jsonwebtoken": "^9.0.0"
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
     "@types/express": "^4.17.0",
     "@types/jest": "^29.5.0",
-    "@types/jsonwebtoken": "^9.0.0",
     "@types/node": "^20.0.0",
+    "@types/qrcode": "1.5.6",
     "jest": "^29.7.0",
     "ts-jest": "^29.2.0",
     "tsx": "^4.15.0",

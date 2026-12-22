@@ -6,13 +6,9 @@ import TranscriptDisplay from './TranscriptDisplay.tsx';
 import TextEntry from './TextEntry.tsx';
 import DraftCard from './DraftCard.tsx';
 
-interface VoiceOrderPanelProps {
-  token: string;
-}
-
-export default function VoiceOrderPanel({ token }: VoiceOrderPanelProps) {
+export default function VoiceOrderPanel() {
   const { isRecording, transcript, error: speechError, startRecording, stopRecording } = useVoiceCapture();
-  const d = useDrafts(token);
+  const d = useDrafts();
   // Remember the last utterance so a symbol choice can re-parse it with an override.
   const [lastTranscript, setLastTranscript] = useState('');
 

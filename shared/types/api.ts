@@ -40,6 +40,10 @@ export type ApiErrorCode =
   | 'PARSER_UNAVAILABLE'
   | 'RATE_LIMITED'
   | 'UNAUTHORIZED'
+  | 'SESSION_EXPIRED'
+  | 'INVALID_CODE'
+  | 'ACCOUNT_LOCKED'
+  | 'FORBIDDEN_ORIGIN'
   | 'SERVER_ERROR';
 
 export interface ApiError {
@@ -81,4 +85,26 @@ export interface DraftListResponse {
 export interface HandoffAvailability {
   enabled: boolean;
   reason?: string;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+/**
+ * After a correct password: `mfa` asks for an authenticator code; `enroll` shows a
+ * QR code to scan first (the secret is also given for manual entry).
+ */
+export interface LoginResponse {
+  next: 'mfa' | 'enroll';
+  enrollment?: { qrDataUrl: string; secret: string };
+}
+
+export interface MfaRequest {
+  code: string;
+}
+
+export interface SessionResponse {
+  userId: string;
 }

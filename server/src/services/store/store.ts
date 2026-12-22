@@ -14,6 +14,24 @@ import { buildRow, type AuditData, type AuditEvent, type AuditRow } from '../aud
  * implementation can replace this without touching callers.
  */
 
+/** A login account. Secrets never leave the server; see services/auth. */
+export interface StoredUser {
+  /** Stable id used as the owner of drafts and in the audit log. */
+  id: string;
+  username: string;
+  passwordHash: string;
+  /** Base32 TOTP secret once enrollment is confirmed. */
+  totpSecret?: string;
+  /** Secret shown during enrollment, until the first valid code confirms it. */
+  pendingTotpSecret?: string;
+  /** Last accepted TOTP time step, so a code can't be replayed. */
+  totpLastStep?: number;
+  failedAttempts: number;
+  lockedUntil?: string;
+  disabled?: boolean;
+  createdAt: string;
+}
+
 export interface KillSwitch {
   tripped: boolean;
   reason?: string;
@@ -22,6 +40,7 @@ export interface KillSwitch {
 
 interface State {
   drafts: Record<string, OrderDraft & { userId: string }>;
+  users: Record<string, StoredUser>;
   audit: AuditRow[];
   killSwitch: KillSwitch;
 }
@@ -32,6 +51,8 @@ export interface Tx {
   getDraft(id: string): StoredDraft | undefined;
   listDrafts(predicate?: (d: StoredDraft) => boolean): StoredDraft[];
   putDraft(draft: StoredDraft): void;
+  getUser(id: string): StoredUser | undefined;
+  putUser(user: StoredUser): void;
   audit(entry: { userId: string; event: AuditEvent; draftId?: string; data?: AuditData }): AuditRow;
   getKillSwitch(): KillSwitch;
   setKillSwitch(k: KillSwitch): void;
@@ -39,7 +60,7 @@ export interface Tx {
 }
 
 function emptyState(): State {
-  return { drafts: {}, audit: [], killSwitch: { tripped: false } };
+  return { drafts: {}, users: {}, audit: [], killSwitch: { tripped: false } };
 }
 
 export class Store {
@@ -49,9 +70,10 @@ export class Store {
   failNextAudit = false;
 
   constructor(private readonly filePath?: string) {
+    // Snapshots written before users existed load with an empty user table.
     this.state =
       filePath && existsSync(filePath)
-        ? (JSON.parse(readFileSync(filePath, 'utf-8')) as State)
+        ? { ...emptyState(), ...(JSON.parse(readFileSync(filePath, 'utf-8')) as Partial<State>) }
         : emptyState();
   }
 
@@ -70,6 +92,13 @@ export class Store {
             .map((d) => structuredClone(d)),
         putDraft: (draft) => {
           working.drafts[draft.id] = structuredClone(draft);
+        },
+        getUser: (id) => {
+          const u = working.users[id];
+          return u ? structuredClone(u) : undefined;
+        },
+        putUser: (user) => {
+          working.users[user.id] = structuredClone(user);
         },
         audit: (entry) => {
           if (this.failNextAudit) {

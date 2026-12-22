@@ -26,16 +26,22 @@ interface MockOptions {
   parse?: Json;
   handoff?: Json;
   availability?: Json;
+  /** Start signed out, to drive the sign-in screens. */
+  signedOut?: boolean;
 }
 
 interface MockApi {
   calls: string[];
+  /** Simulate the server ending the session (expiry, restart). */
+  endSession: () => void;
 }
 
 async function mockApi(page: Page, opts: MockOptions = {}): Promise<MockApi> {
-  const api: MockApi = { calls: [] };
+  let signedIn = !opts.signedOut;
+  const api: MockApi = { calls: [], endSession: () => (signedIn = false) };
   const drafts = new Map<string, Json>();
   let seq = 0;
+  const unauthorized = { status: 401, json: { error: 'Your session has ended. Sign in again; your drafts are saved.', code: 'UNAUTHORIZED' } };
 
   await page.route('**/api/**', async (route: Route) => {
     const req = route.request();
@@ -44,6 +50,24 @@ async function mockApi(page: Page, opts: MockOptions = {}): Promise<MockApi> {
     const path = url.pathname;
     api.calls.push(`${req.method()} ${path}`);
 
+    if (path === '/api/auth/session') return route.fulfill(signedIn ? { json: { userId: 'e2e-trader' } } : unauthorized);
+    if (path === '/api/auth/login') {
+      if (body['password'] !== 'a perfectly long password') {
+        return route.fulfill({ status: 401, json: { error: 'Invalid username or password.', code: 'UNAUTHORIZED' } });
+      }
+      return route.fulfill({ json: { next: 'enroll', enrollment: { qrDataUrl: 'data:image/png;base64,iVBORw0KGgo=', secret: 'JBSWY3DPEHPK3PXP' } } });
+    }
+    if (path === '/api/auth/mfa') {
+      if (body['code'] !== '123456') return route.fulfill({ status: 401, json: { error: 'That code is not valid.', code: 'INVALID_CODE' } });
+      signedIn = true;
+      return route.fulfill({ json: { userId: 'e2e-trader' } });
+    }
+    if (path === '/api/auth/logout') {
+      signedIn = false;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (!signedIn) return route.fulfill(unauthorized);
+
     if (path === '/api/parse') {
       if (opts.parse) return route.fulfill({ json: opts.parse });
       seq += 1;
@@ -51,7 +75,9 @@ async function mockApi(page: Page, opts: MockOptions = {}): Promise<MockApi> {
       drafts.set(d.id, d);
       return route.fulfill({ json: { drafts: [d], clarifications: [], refusals: [] } });
     }
-    if (path === '/api/drafts' && req.method() === 'GET') return route.fulfill({ json: { drafts: [] } });
+    if (path === '/api/drafts' && req.method() === 'GET') {
+      return route.fulfill({ json: { drafts: [...drafts.values()].filter((d) => d['state'] !== 'cancelled') } });
+    }
     if (path === '/api/drafts/handoff-availability') return route.fulfill({ json: opts.availability ?? { enabled: true } });
 
     const m = /^\/api\/drafts\/([^/]+)(?:\/(\w+))?$/.exec(path);
@@ -92,10 +118,6 @@ const CONFIRM = { name: 'Confirm and send draft to Silexx' };
 // ── per-test setup ────────────────────────────────────────────────────────────
 
 test.beforeEach(async ({ page }) => {
-  // Pre-seed localStorage so the JWT login form is skipped.
-  await page.addInitScript((token: string) => {
-    localStorage.setItem('silexx_jwt', token);
-  }, 'e2e-test-jwt');
 
   // Replace the browser's SpeechRecognition with a controllable stub.
   // Exposes window.__setSpeechTranscript(text) which tests call to inject a
@@ -268,4 +290,46 @@ test('cancel: the draft disappears and nothing is handed off', async ({ page }) 
   await page.getByRole('button', { name: 'Cancel draft' }).click();
   await expect(page.getByTestId('draft-card')).toHaveCount(0);
   expect(api.calls.some((c) => c.endsWith('/handoff'))).toBe(false);
+});
+
+test('sign-in: password → authenticator enrollment → app; wrong code is refused', async ({ page }) => {
+  await mockApi(page, { signedOut: true });
+  await page.goto('/');
+  await page.getByLabel('Username').fill('amogh');
+  await page.getByLabel('Password').fill('wrong password');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('alert')).toContainText('Invalid username or password');
+
+  await page.getByLabel('Password').fill('a perfectly long password');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByAltText('Authenticator setup QR code')).toBeVisible();
+
+  await page.getByLabel('6-digit code').fill('000000');
+  await page.getByRole('button', { name: 'Verify' }).click();
+  await expect(page.getByRole('alert')).toContainText('not valid');
+
+  await page.getByLabel('6-digit code').fill('123456');
+  await page.getByRole('button', { name: 'Verify' }).click();
+  await expect(page.getByLabel('Order text')).toBeVisible();
+  await expect(page.getByText('e2e-trader')).toBeVisible();
+});
+
+test('session ends mid-review → back to sign-in with notice; drafts are still there after signing in', async ({ page }) => {
+  const api = await mockApi(page);
+  await page.goto('/');
+  await page.getByLabel('Order text').fill('buy 100 AAPL at 195.50');
+  await page.getByRole('button', { name: 'Draft it' }).click();
+  await expect(page.getByTestId('draft-card')).toHaveCount(1);
+
+  api.endSession();
+  await page.getByRole('button', CONFIRM).click();
+  await expect(page.getByRole('status')).toContainText('Your drafts are saved');
+  expect(api.calls.filter((c) => c.endsWith('/confirm'))).toHaveLength(1); // refused by the server, not retried
+
+  await page.getByLabel('Username').fill('e2e-trader');
+  await page.getByLabel('Password').fill('a perfectly long password');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('6-digit code').fill('123456');
+  await page.getByRole('button', { name: 'Verify' }).click();
+  await expect(page.getByTestId('draft-badge')).toHaveText('Awaiting confirmation');
 });

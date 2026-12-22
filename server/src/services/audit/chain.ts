@@ -23,7 +23,13 @@ export type AuditEvent =
   | 'HANDOFF_SWEPT_UNCERTAIN'
   | 'SAFETY_VIOLATION'
   | 'KILL_SWITCH_TRIPPED'
-  | 'KILL_SWITCH_RESET';
+  | 'KILL_SWITCH_RESET'
+  | 'AUTH_USER_CREATED'
+  | 'AUTH_LOGIN_FAILED'
+  | 'AUTH_ACCOUNT_LOCKED'
+  | 'AUTH_MFA_ENROLLED'
+  | 'AUTH_LOGIN_SUCCEEDED'
+  | 'AUTH_LOGOUT';
 
 export type AuditData = Record<string, unknown>;
 

@@ -33,7 +33,7 @@ export interface UseDraftsReturn {
 
 const message = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong.');
 
-export function useDrafts(token: string): UseDraftsReturn {
+export function useDrafts(): UseDraftsReturn {
   const [drafts, setDrafts] = useState<OrderDraft[]>([]);
   const [clarifications, setClarifications] = useState<Clarification[]>([]);
   const [refusals, setRefusals] = useState<Refusal[]>([]);
@@ -55,17 +55,17 @@ export function useDrafts(token: string): UseDraftsReturn {
   }, []);
 
   const refreshAvailability = useCallback(() => {
-    api.fetchAvailability(token).then(setAvailability).catch(() => setAvailability(null));
-  }, [token]);
+    api.fetchAvailability().then(setAvailability).catch(() => setAvailability(null));
+  }, []);
 
   // Drafts live on the server: reload them so a refresh never loses work.
   useEffect(() => {
     api
-      .fetchDrafts(token)
+      .fetchDrafts()
       .then((r) => setDrafts(r.drafts))
       .catch(() => undefined);
     refreshAvailability();
-  }, [token, refreshAvailability]);
+  }, [refreshAvailability]);
 
   /** Run one card action; on a stale/invalid-state answer, show the server's copy and say why. */
   const act = useCallback(
@@ -94,7 +94,7 @@ export function useDrafts(token: string): UseDraftsReturn {
       setIsParsing(true);
       setError(null);
       try {
-        const r = await api.fetchParse(token, transcript, symbolOverride);
+        const r = await api.fetchParse(transcript, symbolOverride);
         r.drafts.forEach(upsert);
         setClarifications(r.clarifications);
         setRefusals(r.refusals);
@@ -104,19 +104,19 @@ export function useDrafts(token: string): UseDraftsReturn {
         setIsParsing(false);
       }
     },
-    [token, upsert],
+    [upsert],
   );
 
   const confirmAndHandOff = useCallback(
     (d: OrderDraft) =>
       act(d, async () => {
-        const c = await api.confirmDraft(token, d);
+        const c = await api.confirmDraft(d);
         upsert(c);
         // Confirmation is recorded even if handoff is unavailable; the card says why.
         if (availability?.enabled === false) return c;
-        return api.handoffDraft(token, c);
+        return api.handoffDraft(c);
       }),
-    [act, token, upsert, availability],
+    [act, upsert, availability],
   );
 
   return {
@@ -129,12 +129,12 @@ export function useDrafts(token: string): UseDraftsReturn {
     cardErrors,
     availability,
     submitTranscript,
-    edit: (d, changes) => act(d, () => api.editDraft(token, d, changes)),
-    acknowledge: (d, codes) => act(d, () => api.acknowledgeWarnings(token, d, codes)),
+    edit: (d, changes) => act(d, () => api.editDraft(d, changes)),
+    acknowledge: (d, codes) => act(d, () => api.acknowledgeWarnings(d, codes)),
     confirmAndHandOff,
-    handOff: (d) => act(d, () => api.handoffDraft(token, d)),
-    cancel: (d) => act(d, () => api.cancelDraft(token, d)),
-    reconcile: (d, result) => act(d, () => api.reconcileDraft(token, d, result)),
+    handOff: (d) => act(d, () => api.handoffDraft(d)),
+    cancel: (d) => act(d, () => api.cancelDraft(d)),
+    reconcile: (d, result) => act(d, () => api.reconcileDraft(d, result)),
     dismissPrompts: () => {
       setClarifications([]);
       setRefusals([]);
