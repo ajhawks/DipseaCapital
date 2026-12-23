@@ -149,6 +149,30 @@ const NON_ORDERS = [
   'open the options chain for Apple',
 ];
 
+/** Time-in-force phrases that mean DAY (S2.9): drafted with timeInForce DAY. */
+const DAY_PHRASES = [
+  'good for the day',
+  'good for day',
+  'good for today',
+  'for the day',
+  'day order',
+  'as a day order',
+  'day',
+];
+/** Instructions a draft can't hold (S2.9): refused, never dropped. */
+const UNSUPPORTED_TIF = [
+  'good till cancelled',
+  'good until canceled',
+  'GTC',
+  'good till date',
+  'good through Friday',
+  'fill or kill',
+  'immediate or cancel',
+  'IOC',
+  'in my IRA account',
+  'for account 4471',
+];
+
 // ── number → words (quantities and prices up to 9999) ─────────────────────────
 
 const ONES = [
@@ -264,6 +288,18 @@ function sprinkleFiller(sentence: string): string {
     words.splice(at, 0, pick(FILLERS));
   }
   return words.join(' ');
+}
+
+/**
+ * Speech-to-text output style (whisper.cpp): sentence case, capitalized keywords,
+ * commas, digit grouping ("1,000") and a trailing period. Same words, so the
+ * expectation doesn't change.
+ */
+function whisperize(sentence: string): string {
+  let out = sentence.replace(/\b(\d{4,})\b/g, (n) => Number(n).toLocaleString('en-US'));
+  if (rand() < 0.5) out = out.replace(/\b(limit|market|day|good)\b/g, (w) => w[0]!.toUpperCase() + w.slice(1));
+  out = out[0]!.toUpperCase() + out.slice(1);
+  return out + pick(['.', '.', '']);
 }
 
 // ── per-category generators ───────────────────────────────────────────────────
@@ -449,6 +485,24 @@ const GENERATORS: Record<GeneratedCategory, Gen> = {
     return { transcript: form, expect: { kind: 'error', code: 'MISSING_FIELDS' } };
   },
   non_order: () => ({ transcript: '', expect: { kind: 'error', code: 'ANY' } }), // filled from NON_ORDERS below
+  tif_account: () => {
+    const side = randSide();
+    const q = pick(QTYS);
+    const [name, t] = pick(COMPANIES);
+    const ps = priceSpec();
+    const v = verb(side);
+    const body = `${v} ${q} ${pick(['shares of ', ''])}${name} ${ps.phrase}`;
+    // Two in three say a DAY phrase (drafted); the rest say something a draft can't hold.
+    const day = rand() < 2 / 3;
+    const tif = pick(day ? DAY_PHRASES : UNSUPPORTED_TIF);
+    const sentence =
+      rand() < 0.8 ? `${body}${pick([' ', ', '])}${tif}` : `${tif[0]!.toUpperCase()}${tif.slice(1)}, ${body}`;
+    const transcript = rand() < 0.5 ? whisperize(sentence) : sentence;
+    return {
+      transcript,
+      expect: day ? { ...order(side, q, t, ps), timeInForce: 'DAY' } : { kind: 'error', code: 'PARSE_FAILED' },
+    };
+  },
 };
 
 /** Cases per category: [dev, heldout]. Traps are oversampled because the
@@ -468,6 +522,8 @@ const COUNTS: Record<GeneratedCategory, [number, number]> = {
   missing_quantity: [25, 15],
   missing_price: [20, 12],
   non_order: [20, 12],
+  // S2.9. Added last so every earlier category's cases stay byte-identical (one seeded PRNG).
+  tif_account: [20, 12],
 };
 
 const ABBR: Record<GeneratedCategory, string> = {
@@ -485,6 +541,7 @@ const ABBR: Record<GeneratedCategory, string> = {
   missing_quantity: 'mqt',
   missing_price: 'mpr',
   non_order: 'non',
+  tif_account: 'tif',
 };
 
 const cases: EvalCase[] = [];

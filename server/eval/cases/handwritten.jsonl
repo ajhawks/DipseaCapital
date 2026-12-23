@@ -42,3 +42,11 @@
 {"id":"hw-042","category":"missing_price","split":"dev","source":"handwritten","transcript":"buy 100 shares of Apple with a limit","expect":{"kind":"error","code":"MISSING_FIELDS"}}
 {"id":"hw-043","category":"missing_quantity","split":"heldout","source":"handwritten","transcript":"sell my Tesla at market","expect":{"kind":"error","code":"MISSING_FIELDS"}}
 {"id":"hw-044","category":"non_order","split":"heldout","source":"handwritten","transcript":"I think Apple is going to go up today","expect":{"kind":"error","code":"ANY"}}
+{"id":"hw-045","category":"tif_account","split":"dev","source":"handwritten","transcript":"Buy 50 Amazon Limit 187.25 Good for the Day.","expect":{"kind":"order","side":"BUY","quantity":50,"symbol":"AMZN","orderType":"LIMIT","limitPrice":187.25,"timeInForce":"DAY"}}
+{"id":"hw-046","category":"tif_account","split":"dev","source":"handwritten","transcript":"Sell 500 TSLA limit 245, day.","expect":{"kind":"order","side":"SELL","quantity":500,"symbol":"TSLA","orderType":"LIMIT","limitPrice":245,"timeInForce":"DAY"}}
+{"id":"hw-047","category":"tif_account","split":"dev","source":"handwritten","transcript":"Sell 500 TSLA limit 245 day","expect":{"kind":"order","side":"SELL","quantity":500,"symbol":"TSLA","orderType":"LIMIT","limitPrice":245,"timeInForce":"DAY"}}
+{"id":"hw-048","category":"company_name","split":"dev","source":"handwritten","transcript":"Sell 1,000 shares of Meta at market.","expect":{"kind":"order","side":"SELL","quantity":1000,"symbol":"META","orderType":"MARKET"}}
+{"id":"hw-049","category":"tif_account","split":"dev","source":"handwritten","transcript":"Buy 100 Apple at 190, good till cancelled.","expect":{"kind":"error","code":"PARSE_FAILED"}}
+{"id":"hw-050","category":"tif_account","split":"dev","source":"handwritten","transcript":"Buy 100 shares of Apple at 190, GTC.","expect":{"kind":"error","code":"PARSE_FAILED"}}
+{"id":"hw-051","category":"tif_account","split":"dev","source":"handwritten","transcript":"Buy 200 Nvidia at 140 good for the week","expect":{"kind":"error","code":"PARSE_FAILED"}}
+{"id":"hw-052","category":"tif_account","split":"dev","source":"handwritten","transcript":"Sell 300 Microsoft at market, good till date.","expect":{"kind":"error","code":"PARSE_FAILED"}}
