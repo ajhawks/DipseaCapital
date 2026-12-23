@@ -1,4 +1,9 @@
-# Deploying to Render (S4.6)
+# Deploying to Render (S4.6) — paid fallback
+
+> **Not the primary deploy any more.** Since Revision 4 (2026-12-22) the app is
+> hosted on Oracle Cloud Always Free: see `docs/deploy-oracle.md`. That setup is
+> free and includes voice and the local language model. This Render setup stays
+> in the repository as a paid fallback, and its behaviour is unchanged.
 
 This guide puts the Voice Order Entry Assistant on Render. Render runs one
 Docker web service that serves both the API and the web page from a single
@@ -149,8 +154,9 @@ It refuses when any of these is true:
 - There is no `PUBLIC_URL`, or the URL doesn't use `https://`.
 - `ALLOWED_ORIGINS` doesn't include `PUBLIC_URL`.
 - `COOKIE_SECURE=false`.
-- On Render only: `SILEXX_MODE` isn't `off`, a Silexx credential or host is
-  set, or `LLM_BASE_URL` points anywhere other than loopback.
+- On Render (and any hosted deploy): `SILEXX_MODE` isn't `off`, a Silexx
+  credential or host is set, or `LLM_BASE_URL` points anywhere other than
+  loopback.
 
 ### Rollback
 

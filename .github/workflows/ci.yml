@@ -110,3 +110,39 @@ jobs:
       - name: Container logs
         if: always()
         run: docker logs voe || true
+
+  # S4.7: the Oracle Always Free stack. Checks the compose file and Caddyfile
+  # parse with dummy settings, lints the VM scripts, and builds the whisper.cpp
+  # image from its pinned tag (amd64 here; the VM builds the same Dockerfile on arm64).
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compose file (production + local-test override)
+        run: |
+          docker compose -p voe-ci --env-file deploy/oracle/local-test/test.env \
+            -f deploy/oracle/docker-compose.yml config --quiet
+          docker compose -p voe-ci --env-file deploy/oracle/local-test/test.env \
+            -f deploy/oracle/docker-compose.yml \
+            -f deploy/oracle/local-test/compose.local-test.yml config --quiet
+          # Only Caddy may publish ports.
+          test "$(docker compose -p voe-ci --env-file deploy/oracle/local-test/test.env \
+            -f deploy/oracle/docker-compose.yml config --format json \
+            | jq -r '.services | to_entries[] | select(.value.ports) | .key')" = caddy
+
+      - name: Caddyfile
+        run: |
+          docker run --rm -e PUBLIC_HOSTNAME=orders.dipseacapital.com -e ACME_EMAIL=ci@example.invalid \
+            -e CADDY_GLOBAL_EXTRA= -v "$PWD/deploy/oracle/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Shellcheck (preinstalled on ubuntu-24.04 runners)
+        run: shellcheck --version && shellcheck -x deploy/oracle/*.sh
+
+      - name: Build the whisper.cpp image
+        run: |
+          docker build -t voe-whisper:ci deploy/oracle/whisper
+          docker run --rm voe-whisper:ci --help > whisper-help.txt 2>&1
+          grep -q -- '--inference-path' whisper-help.txt
