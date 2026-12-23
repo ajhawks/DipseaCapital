@@ -12,6 +12,7 @@ import type {
   ParseResponse,
   SessionResponse,
   SilexxRequestPreview,
+  TranscribeResponse,
 } from '@silexx/shared';
 
 /** A non-2xx API response. `draft` is the server's current copy when the request was stale. */
@@ -37,11 +38,15 @@ export function setSessionEndedHandler(handler: (() => void) | undefined): void 
 
 // The session lives in an httpOnly cookie the browser sends itself; no token is handled here.
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
+  return send<T>(path, {
     method,
     headers: { 'Content-Type': 'application/json' },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
+}
+
+async function send<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
   if (!res.ok) {
     let err: ApiError;
     try {
@@ -75,6 +80,13 @@ export const adminAction = (email: string, action: 'reset-mfa' | 'unlock' | 'dis
   request<{ users: AdminUser[] }>('POST', `/api/admin/users/${encodeURIComponent(email)}/${action}`, { code, ...extra });
 export const resetKillSwitch = (note: string, code: string) =>
   request<{ ok: true }>('POST', '/api/admin/kill-switch/reset', { note, code });
+
+/**
+ * Speech to text (S3.6): one clip, as 16 kHz mono WAV, to the server's local
+ * whisper.cpp. The clip lives only in memory, here and on the server (INV-11).
+ */
+export const transcribeAudio = (wav: Blob) =>
+  send<TranscribeResponse>('/api/transcribe', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
 
 export function fetchParse(transcript: string, symbolOverride?: string): Promise<ParseResponse> {
   const body: ParseRequest = symbolOverride ? { transcript, symbolOverride } : { transcript };

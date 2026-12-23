@@ -230,7 +230,11 @@ const KBD = 'rounded-md border border-stone-300 bg-white px-1.5 py-0.5 font-mono
 // ── screen ────────────────────────────────────────────────────────────────────
 
 export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
-  const { isRecording, transcript, error: speechError, startRecording, stopRecording } = useVoiceCapture();
+  // The latest `submit`, so the voice hook's callback never sees a stale render.
+  const submitRef = useRef<(text: string, source: Utterance['source']) => void>(() => undefined);
+  const { isRecording, isTranscribing, transcript, error: speechError, startRecording, stopRecording } = useVoiceCapture({
+    onFinal: (text) => submitRef.current(text, 'voice'),
+  });
   const d = useDrafts();
   const { log, begin, newestDraftId } = useUtteranceLog(d);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -242,20 +246,14 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
     setLast({ text, n });
     void d.submitTranscript(text, symbolOverride);
   };
-
-  // Web Speech fires onend asynchronously after stop(); submit when recording flips off.
-  const wasRecordingRef = useRef(false);
-  useEffect(() => {
-    if (wasRecordingRef.current && !isRecording && transcript.trim()) submit(transcript, 'voice');
-    wasRecordingRef.current = isRecording;
-  }, [isRecording, transcript]); // `submit` is recreated each render; including it would re-fire the effect.
+  submitRef.current = submit;
 
   // Keyboard push-to-talk: Alt+V toggles from anywhere; Escape stops while listening.
   const toggle = () => (isRecording ? stopRecording() : startRecording());
   const toggleRef = useRef(toggle);
   toggleRef.current = toggle;
-  const parsingRef = useRef(d.isParsing);
-  parsingRef.current = d.isParsing;
+  const parsingRef = useRef(d.isParsing || isTranscribing);
+  parsingRef.current = d.isParsing || isTranscribing;
   const recordingRef = useRef(isRecording);
   recordingRef.current = isRecording;
   useEffect(() => {
@@ -300,7 +298,9 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
 
   const status = isRecording
     ? 'Listening: speak one order, then press stop.'
-    : d.isParsing
+    : isTranscribing
+      ? 'Transcribing…'
+      : d.isParsing
       ? 'Interpreting…'
       : d.drafts.length > 0
         ? 'Review each ticket on the right. Each one is confirmed on its own.'
@@ -337,7 +337,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
         {/* ── left: what I said ── */}
         <section aria-label="Order input" className="flex flex-col gap-6 bg-white px-6 pb-16 pt-6 lg:min-h-0 lg:overflow-y-auto">
           <div className="flex flex-col items-center gap-2 text-center">
-            <TalkButton isRecording={isRecording} isLoading={d.isParsing} onToggle={toggle} />
+            <TalkButton isRecording={isRecording} isLoading={d.isParsing || isTranscribing} onToggle={toggle} />
             <p aria-live="polite" className="text-base font-semibold text-stone-800">
               {status}
             </p>
@@ -346,7 +346,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
             </p>
             {speechError && (
               <p role="alert" className="text-sm font-medium text-red-700">
-                Microphone error: {speechError}. You can type the order instead.
+                {speechError}
               </p>
             )}
           </div>
@@ -378,7 +378,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
             <h2 className="mb-2 text-sm font-semibold text-stone-500">What you said</h2>
             <UtteranceLog log={log} byId={byId} availability={d.availability} selectedN={selectedN} onPick={pick} />
           </div>
-          <p className="mt-auto text-xs text-stone-500">Audio is never recorded or stored. Only the words are kept, on this screen, until you reload.</p>
+          <p className="mt-auto text-xs text-stone-500">Audio is never saved: it is turned into words on the firm’s own server and discarded. Only the words are kept, on this screen, until you reload.</p>
         </section>
 
         {/* ── right: what it made ── */}
