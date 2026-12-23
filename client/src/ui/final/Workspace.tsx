@@ -144,7 +144,7 @@ function UtteranceLog({
     );
   }
   return (
-    <ol className="space-y-2" aria-label="What you said, newest first">
+    <ol className="space-y-2" aria-label="Tickets, newest first">
       {[...log].reverse().map((u) => {
         const selected = u.n === selectedN;
         const linked = u.draftIds.some((id) => byId.has(id));
@@ -296,11 +296,11 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
     document.getElementById(`ticket-${id}`)?.scrollIntoView({ block: 'nearest' });
   };
 
-  const tagFor = (draft: OrderDraft): { tag: string | null; heard: string | null } => {
+  const tagFor = (draft: OrderDraft): string | null => {
     const u = ownerOf.get(draft.id);
-    if (!u) return { tag: null, heard: null };
+    if (!u) return null;
     const i = u.draftIds.indexOf(draft.id);
-    return { tag: u.draftIds.length > 1 ? `#${u.n}${String.fromCharCode(97 + i)}` : `#${u.n}`, heard: u.text };
+    return u.draftIds.length > 1 ? `#${u.n}${String.fromCharCode(97 + i)}` : `#${u.n}`;
   };
 
   const status = isRecording
@@ -309,9 +309,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
       ? 'Transcribing…'
       : d.isParsing
       ? 'Interpreting…'
-      : d.drafts.length > 0
-        ? 'Review each ticket on the right. Each one is confirmed on its own.'
-        : 'Press the microphone or type an order.';
+      : '';
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 text-stone-900 antialiased lg:h-screen">
@@ -345,7 +343,8 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
         <section aria-label="Order input" className="flex min-w-0 flex-col gap-5 bg-white px-4 pb-6 pt-5 sm:px-6 lg:min-h-0 lg:gap-6 lg:overflow-y-auto lg:pb-16 lg:pt-6">
           <div className="flex flex-col items-center gap-2 text-center">
             <TalkButton isRecording={isRecording} isLoading={d.isParsing || isTranscribing} onToggle={toggle} />
-            <p aria-live="polite" className="text-base font-semibold text-stone-800">
+            {/* Only shown while something is happening (listening, transcribing, interpreting). */}
+            <p aria-live="polite" className="text-base font-semibold text-stone-800 empty:hidden">
               {status}
             </p>
             <p className="text-sm text-stone-500">
@@ -359,7 +358,6 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
           </div>
 
           <div>
-            <p className="mb-2 text-sm font-semibold text-stone-500">You said</p>
             <div
               role="log"
               aria-live="polite"
@@ -382,7 +380,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
           <TypedEntry disabled={d.isParsing} onSubmit={(t) => submit(t, 'typed')} />
 
           <div>
-            <h2 className="mb-2 text-sm font-semibold text-stone-500">What you said</h2>
+            <h2 className="mb-2 text-sm font-semibold text-stone-500">Tickets</h2>
             {/* Stacked (below lg) the history scrolls in its own box, so it never pushes the tickets far down. */}
             <div className="max-lg:max-h-64 max-lg:overflow-y-auto max-lg:rounded-2xl max-lg:p-0.5">
               <UtteranceLog log={log} byId={byId} availability={d.availability} selectedN={selectedN} onPick={pick} />
@@ -396,7 +394,6 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className="text-lg font-semibold text-stone-900">
               Tickets
-              <span className="ml-2 text-sm font-normal text-stone-500">made from what you said</span>
             </h2>
             {d.drafts.length > 0 && (
               <span className="text-sm text-stone-500">
@@ -450,13 +447,12 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
 
           <div className="flex flex-col gap-3">
             {d.drafts.map((draft) => {
-              const { tag, heard } = tagFor(draft);
+              const tag = tagFor(draft);
               return (
                 <TicketCard
                   key={draft.id}
                   draft={draft}
                   tag={tag}
-                  heard={heard}
                   selected={draft.id === selectedId}
                   onSelect={() => setSelectedId(draft.id)}
                   busy={d.busyId === draft.id}

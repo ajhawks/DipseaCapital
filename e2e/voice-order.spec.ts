@@ -197,7 +197,8 @@ test('voice happy path: speak → draft card → confirm → populated and verif
   const card = page.getByTestId('draft-card');
   await expect(card.getByTestId('draft-badge')).toHaveText('Awaiting confirmation');
   await expect(card.getByText('Draft order to buy 100 shares of AAPL with a limit of $195.50.')).toBeVisible();
-  await expect(card.getByText(/Nothing is submitted or executed by this app/)).toBeVisible();
+  // The drafts-only notice is the persistent banner (the per-card line was removed on the owner's request).
+  await expect(page.getByText(/Nothing is submitted by this app/)).toBeVisible();
 
   await card.getByRole('button', CONFIRM).click();
   await expect(card.getByTestId('draft-badge')).toHaveText('Populated, verified');
@@ -417,7 +418,7 @@ test('whisper voice: fixture clip → 16 kHz mono WAV posted → transcript → 
 
   await expect(page.getByTestId('draft-badge')).toHaveText('Awaiting confirmation');
   await expect(page.getByRole('log', { name: 'Live transcript' })).toContainText('Buy 100 shares of AAPL at 195.50');
-  await expect(page.getByRole('list', { name: 'What you said, newest first' })).toContainText('Spoken');
+  await expect(page.getByRole('list', { name: 'Tickets, newest first' })).toContainText('Spoken');
 
   // The browser converted the recording to what whisper.cpp reads natively.
   expect(clips).toHaveLength(1);
