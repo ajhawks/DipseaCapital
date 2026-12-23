@@ -34,6 +34,7 @@ function toFields(parsed: ParsedOrder): OrderFields {
   };
   if (parsed.limitPrice !== undefined) fields.limitPrice = parsed.limitPrice;
   if (parsed.stopPrice !== undefined) fields.stopPrice = parsed.stopPrice;
+  if (parsed.timeInForce !== undefined) fields.timeInForce = parsed.timeInForce;
   return fields;
 }
 

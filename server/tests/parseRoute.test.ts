@@ -85,6 +85,19 @@ describe('POST /api/parse', () => {
     expect(await events()).toEqual(expect.arrayContaining(['PARSE_REQUEST', 'DRAFT_CREATED']));
   });
 
+  it('a spoken DAY is put on the draft; GTC is refused and audited (S2.9)', async () => {
+    const day = await parse('Buy 50 Amazon Limit 187.25 Good for the Day.');
+    expect(day.body.drafts![0]).toMatchObject({ symbol: 'AMZN', quantity: 50, orderType: 'LIMIT', limitPrice: 187.25, timeInForce: 'DAY' });
+    const none = await parse('buy 50 Amazon limit 187.25');
+    expect(none.body.drafts![0]).not.toHaveProperty('timeInForce');
+    const gtc = await parse('Buy 50 Amazon Limit 187.25, good till cancelled.');
+    expect(gtc.body.drafts).toHaveLength(0);
+    expect(gtc.body.refusals![0]).toMatchObject({ code: 'PARSE_FAILED' });
+    expect(llmCalls).toBe(0);
+    const row = (await store.auditRows()).find((r) => r.event === 'PARSE_REFUSAL')!;
+    expect(row.data).toMatchObject({ reason: 'UNSUPPORTED_INSTRUCTION', path: 'rule' });
+  });
+
   it('asks "did you mean" for a misspelled ticker; the pick then drafts', async () => {
     const first = await parse('buy 100 AAPLE at market');
     expect(first.body.drafts).toHaveLength(0);
