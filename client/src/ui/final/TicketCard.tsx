@@ -17,7 +17,7 @@ import Stepper from './Stepper.tsx';
 /**
  * One ticket on the right of the split screen (S3.8 final): a calm white card
  * whose left edge matches its R-VERIFY badge, with the readback sentence,
- * the four-step lifecycle, and a "Heard" strip that quotes the words it came
+ * the four-step lifecycle, and a "#n" tag linking it to the words it came
  * from. When selected, the card and those words are both marked in indigo.
  */
 
@@ -148,8 +148,6 @@ export interface TicketCardProps {
   draft: OrderDraft;
   /** Short tag shared with the utterance in the left pane, e.g. "#2". */
   tag: string | null;
-  /** The words this ticket came from, or null if they are not in this session's log. */
-  heard: string | null;
   selected: boolean;
   onSelect: () => void;
   busy: boolean;
@@ -204,33 +202,19 @@ export default function TicketCard(p: TicketCardProps) {
       {/* Left edge: the same colour as the R-VERIFY badge. */}
       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1.5 ${ACCENT_BAR[badge.tone]}`} />
 
-      {/* "Heard" strip: the words this ticket was made from, tinted when it is the selected pair. */}
-      <div className={`flex items-start gap-2.5 border-b py-1.5 pl-6 pr-5 text-sm ${p.selected ? 'border-indigo-100 bg-indigo-50' : 'border-stone-100 bg-stone-50/70'}`}>
-        {p.tag && (
-          <span
-            className={`mt-px shrink-0 rounded-full px-2.5 py-0.5 font-mono text-xs font-bold ${p.selected ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-700 ring-1 ring-inset ring-indigo-200'}`}
-          >
-            {p.tag}
-          </span>
-        )}
-        <p className="min-w-0 break-words text-stone-600">
-          {p.heard !== null ? (
-            <>
-              <span className="font-medium text-stone-500">Heard </span>
-              <q className="italic text-stone-900">{p.heard}</q>
-            </>
-          ) : (
-            <span className="font-medium text-stone-500">From an earlier session (words not kept)</span>
-          )}
-        </p>
-      </div>
-
-      <div className="pb-4 pl-6 pr-5 pt-3.5">
-        {/* Top row: what at a glance, and the R-VERIFY state. */}
+      <div className="pb-4 pl-6 pr-5 pt-4">
+        {/* Top row: the #n link to the left-hand list, what at a glance, and the R-VERIFY state. */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
+            {p.tag && (
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-xs font-bold ${p.selected ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-700 ring-1 ring-inset ring-indigo-200'}`}
+              >
+                {p.tag}
+              </span>
+            )}
             <span
-              className={`rounded-md px-2 py-0.5 text-xs font-bold tracking-wide ring-1 ring-inset ${d.side === 'BUY' ? 'bg-sky-50 text-sky-800 ring-sky-200' : 'bg-rose-50 text-rose-800 ring-rose-200'}`}
+              className={`rounded-md px-2.5 py-1 text-sm font-bold tracking-wide ring-1 ring-inset ${d.side === 'BUY' ? 'bg-sky-50 text-sky-800 ring-sky-200' : 'bg-rose-50 text-rose-800 ring-rose-200'}`}
             >
               {d.side}
             </span>
@@ -245,9 +229,6 @@ export default function TicketCard(p: TicketCardProps) {
         <h3 id={titleId} className="mt-2.5 break-words text-lg font-semibold leading-snug tracking-tight text-stone-900 xl:text-xl">
           {orderSentence(d)}
         </h3>
-        <p className="mt-1 text-xs font-medium text-stone-600">
-          Draft only. Nothing is submitted or executed by this app; you submit in Silexx.
-        </p>
 
         <div className="mt-3.5">
           <Stepper steps={steps} />
