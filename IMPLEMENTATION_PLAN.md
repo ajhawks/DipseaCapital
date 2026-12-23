@@ -487,6 +487,9 @@ accent, 4-step stepper). Built as `client/src/ui/final/`; A, B, C, classic and
 the switcher are deleted; sign-in and admin restyled to match. Comparison
 screenshots kept in `docs/ui-variants/{a,b,c}`, final in `docs/ui-variants/final/`
 (see §9).
+*Follow-up (owner, 2026-12-22, deferred to end of build):* ticket UI bugs: ticket
+cards are too big, and cards don't fit/overlap correctly when several are open.
+Fix at the end; no design changes.
 
 **S3.7 ⬜ [V1] Voice corrections to existing drafts.** After S3.1, S2.4.
 "Make that 200" applies to the only open draft or asks which; never edits several.
