@@ -1,70 +1,92 @@
 import type {
+  ApiError,
+  DraftListResponse,
+  DraftResponse,
+  EditableFields,
+  HandoffAvailability,
+  LoginResponse,
+  ManualCheckResult,
+  OrderDraft,
   ParseRequest,
   ParseResponse,
-  ParseErrorResponse,
-  DraftCreateRequest,
-  DraftCreateResponse,
-  OrderDraft,
+  SessionResponse,
 } from '@silexx/shared';
 
-export class ParseApiError extends Error {
-  readonly response: ParseErrorResponse;
-  constructor(response: ParseErrorResponse) {
-    super(response.error);
-    this.name = 'ParseApiError';
-    this.response = response;
-  }
-}
-
-export class DraftApiError extends Error {
+/** A non-2xx API response. `draft` is the server's current copy when the request was stale. */
+export class ApiRequestError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = 'DraftApiError';
+  readonly code: ApiError['code'];
+  readonly draft: OrderDraft | undefined;
+  constructor(status: number, body: ApiError) {
+    super(body.error);
+    this.name = 'ApiRequestError';
     this.status = status;
+    this.code = body.code;
+    this.draft = body.draft;
   }
 }
 
-export async function fetchParse(
-  transcript: string,
-  token: string,
-  symbolOverride?: string,
-): Promise<ParseResponse> {
+let onSessionEnded: (() => void) | undefined;
+
+/** Called whenever the server says the session is gone, so the app can show sign-in again. */
+export function setSessionEndedHandler(handler: (() => void) | undefined): void {
+  onSessionEnded = handler;
+}
+
+// The session lives in an httpOnly cookie the browser sends itself; no token is handled here.
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!res.ok) {
+    let err: ApiError;
+    try {
+      err = (await res.json()) as ApiError;
+    } catch {
+      err = { error: `Request failed with status ${res.status}`, code: 'SERVER_ERROR' };
+    }
+    if (res.status === 401 && err.code === 'UNAUTHORIZED' && !path.startsWith('/api/auth/')) onSessionEnded?.();
+    throw new ApiRequestError(res.status, err);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const login = (username: string, password: string) =>
+  request<LoginResponse>('POST', '/api/auth/login', { username, password });
+
+export const submitMfaCode = (code: string) => request<SessionResponse>('POST', '/api/auth/mfa', { code });
+
+export const fetchSession = () => request<SessionResponse>('GET', '/api/auth/session');
+
+export const logout = () => request<{ ok: true }>('POST', '/api/auth/logout');
+
+export function fetchParse(transcript: string, symbolOverride?: string): Promise<ParseResponse> {
   const body: ParseRequest = symbolOverride ? { transcript, symbolOverride } : { transcript };
-  const res = await fetch('/api/parse', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const err = (await res.json()) as ParseErrorResponse;
-    throw new ParseApiError(err);
-  }
-
-  return res.json() as Promise<ParseResponse>;
+  return request('POST', '/api/parse', body);
 }
 
-export async function fetchCreateDraft(draft: OrderDraft, token: string): Promise<DraftCreateResponse> {
-  const body: DraftCreateRequest = {
-    draft,
-    userConfirmedAt: new Date().toISOString(),
-  };
-  const res = await fetch('/api/draft', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(body),
-  });
+export const fetchDrafts = () => request<DraftListResponse>('GET', '/api/drafts');
 
-  if (!res.ok) {
-    throw new DraftApiError(res.status, `Draft creation failed with status ${res.status}`);
-  }
+export const fetchAvailability = () => request<HandoffAvailability>('GET', '/api/drafts/handoff-availability');
 
-  return res.json() as Promise<DraftCreateResponse>;
-}
+const draftAction = (id: string, action: string, body: unknown) =>
+  request<DraftResponse>('POST', `/api/drafts/${encodeURIComponent(id)}/${action}`, body).then((r) => r.draft);
+
+export const editDraft = (d: OrderDraft, changes: EditableFields) =>
+  request<DraftResponse>('PATCH', `/api/drafts/${encodeURIComponent(d.id)}`, { version: d.version, changes }).then(
+    (r) => r.draft,
+  );
+
+export const acknowledgeWarnings = (d: OrderDraft, codes: string[]) =>
+  draftAction(d.id, 'acknowledge', { version: d.version, codes });
+
+export const confirmDraft = (d: OrderDraft) => draftAction(d.id, 'confirm', { version: d.version });
+
+export const cancelDraft = (d: OrderDraft) => draftAction(d.id, 'cancel', { version: d.version });
+
+export const handoffDraft = (d: OrderDraft) => draftAction(d.id, 'handoff', { version: d.version });
+
+export const reconcileDraft = (d: OrderDraft, manualResult?: ManualCheckResult) =>
+  draftAction(d.id, 'reconcile', manualResult ? { manualResult } : {});

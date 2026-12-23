@@ -1,8 +1,9 @@
 declare global {
   namespace Express {
     interface Request {
-      /** Populated by authMiddleware after successful JWT verification. */
+      /** Set by authMiddleware from a live, fully signed-in session. */
       userId?: string;
+      sessionId?: string;
     }
   }
 }

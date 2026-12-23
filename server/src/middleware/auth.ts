@@ -1,33 +1,51 @@
-import type { RequestHandler } from 'express';
-import jwt from 'jsonwebtoken';
+import type { RequestHandler, Response } from 'express';
+import type { ApiError } from '@silexx/shared';
+import { sessionLimits, useSession } from '../services/auth/sessions.js';
 
-interface JwtPayload {
-  userId: string;
-  iat?: number;
-  exp?: number;
+/**
+ * Session cookies. `sid` is the signed-in session; `sid_pending` lives only
+ * between the password step and the authenticator step. Both are httpOnly
+ * (unreadable by page scripts) and SameSite=Strict (never sent on requests
+ * started by another site).
+ */
+
+export const SESSION_COOKIE = 'sid';
+export const PENDING_COOKIE = 'sid_pending';
+
+export function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return undefined;
 }
 
+// Secure by default; COOKIE_SECURE=false only for plain-http setups other than localhost.
+const secure = () => process.env['COOKIE_SECURE'] !== 'false';
+
+export function setCookie(res: Response, name: string, value: string, maxAgeMs: number, path: string): void {
+  res.append(
+    'Set-Cookie',
+    `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${Math.floor(maxAgeMs / 1000)}; HttpOnly; SameSite=Strict${secure() ? '; Secure' : ''}`,
+  );
+}
+
+export function clearCookie(res: Response, name: string, path: string): void {
+  res.append('Set-Cookie', `${name}=; Path=${path}; Max-Age=0; HttpOnly; SameSite=Strict${secure() ? '; Secure' : ''}`);
+}
+
+export const sessionCookieMaxAge = (): number => sessionLimits().absoluteMs;
+
+/** Fail closed: no live, fully signed-in session → 401. */
 export const authMiddleware: RequestHandler = (req, res, next): void => {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader?.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Missing or invalid authorization header', code: 'UNAUTHORIZED' });
+  const session = useSession(readCookie(req.headers.cookie, SESSION_COOKIE), 'authenticated');
+  if (!session) {
+    const body: ApiError = { error: 'Your session has ended. Sign in again; your drafts are saved.', code: 'UNAUTHORIZED' };
+    res.status(401).json(body);
     return;
   }
-
-  const token = authHeader.slice(7);
-  const secret = process.env['JWT_SECRET'];
-
-  if (!secret) {
-    res.status(500).json({ error: 'Server configuration error', code: 'SERVER_ERROR' });
-    return;
-  }
-
-  try {
-    const payload = jwt.verify(token, secret) as JwtPayload;
-    req.userId = payload.userId;
-    next();
-  } catch {
-    res.status(401).json({ error: 'Invalid or expired token', code: 'UNAUTHORIZED' });
-  }
+  req.userId = session.userId;
+  req.sessionId = session.id;
+  next();
 };
