@@ -14,6 +14,7 @@
     "eval:generate": "tsx eval/generate.mts",
     "audit:verify": "tsx scripts/audit-verify.mts",
     "silexx:stub": "node scripts/silexx-stub.mjs",
+    "silexx:api-stub": "tsx scripts/silexx-api-stub.ts",
     "user": "tsx scripts/user-admin.mts",
     "test:pg": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres://voe:voe_local_dev@127.0.0.1:5433/voe_test} jest"
   },

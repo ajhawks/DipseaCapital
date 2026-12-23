@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { buildRow, type AuditData, type AuditEvent, type AuditRow } from '../audit/chain.js';
-import type { KillSwitch, SessionRecord, SessionRepo, SessionStage, Store, StoredDraft, StoredUser, Tx } from './types.js';
+import type { HandoffAttemptRecord, HandoffAttemptRepo, KillSwitch, SessionRecord, SessionRepo, SessionStage, Store, StoredDraft, StoredUser, Tx } from './types.js';
 
 /**
  * PostgreSQL store (S1.7, D3a).
@@ -189,6 +189,20 @@ export class PgStore implements Store {
     },
     deleteForUser: async (userId) => {
       await this.pool.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+    },
+  };
+
+  readonly handoffAttempts: HandoffAttemptRepo = {
+    get: async (key) => {
+      const r = await this.pool.query<{ doc: HandoffAttemptRecord }>('SELECT doc FROM handoff_attempts WHERE idempotency_key = $1', [key]);
+      return r.rows[0]?.doc;
+    },
+    put: async (key, record) => {
+      await this.pool.query(
+        `INSERT INTO handoff_attempts (idempotency_key, doc, updated_at) VALUES ($1, $2, now())
+         ON CONFLICT (idempotency_key) DO UPDATE SET doc = $2, updated_at = now()`,
+        [key, JSON.stringify(record)],
+      );
     },
   };
 

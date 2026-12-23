@@ -102,6 +102,6 @@ d('PostgreSQL store', () => {
 
   it('applies migrations once; a second run is a no-op', async () => {
     expect(await prepareStore(store)).toEqual([]);
-    expect((await store.pool.query('SELECT id FROM schema_migrations')).rows).toEqual([{ id: '001_init' }]);
+    expect((await store.pool.query('SELECT id FROM schema_migrations')).rows).toEqual([{ id: '001_init' }, { id: '002_handoff_attempts' }]);
   });
 });

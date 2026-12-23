@@ -242,6 +242,52 @@ test('edit after confirm → card returns to Awaiting confirmation', async ({ pa
   await expect(card.getByText(/buy 250 shares/)).toBeVisible();
 });
 
+test('Silexx dry run: confirmed card shows the exact request, marked not sent; no handoff call is made', async ({ page }) => {
+  const api = await mockApi(page, {
+    availability: {
+      enabled: false,
+      silexxMode: 'dry_run',
+      reason: 'Dry run: nothing is sent to Silexx. The exact request that would be sent is shown on the card.',
+    },
+  });
+  await page.route('**/api/drafts/*/silexx-request', (route) => {
+    api.calls.push(`GET ${new URL(route.request().url()).pathname}`);
+    return route.fulfill({
+      json: {
+        mode: 'dry_run',
+        sent: false,
+        draftId: 'd1',
+        version: 2,
+        method: 'POST',
+        url: 'https://<SILEXX_HOST>/api/v1/orders/create',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer <token from /application/login>' },
+        body: {
+          account_id: '<SILEXX_ACCOUNT_ID>', ord_type: 'ORD_TYPE_LIMIT', position_effect: 'POSITION_EFFECT_AUTO',
+          price: { value: 195.5 }, price_type: 'PRICE_TYPE_PER_UNIT', qty: 100, route: 'STAGE', side: 'SIDE_BUY',
+          symbol: { value: 'AAPL' }, tif: 'TIF_DAY',
+        },
+        redacted: ['host', 'token', 'account_id'],
+        notes: ['Dry run: this request was built but not sent. Nothing reached Silexx.'],
+      },
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('Order text').fill('buy 100 AAPL at 195.50');
+  await page.getByRole('button', { name: 'Draft it' }).click();
+  const card = page.getByTestId('draft-card');
+  await expect(card.getByTestId('dry-run-request')).toHaveCount(0); // only once confirmed
+  await card.getByRole('button', CONFIRM).click();
+  await expect(card.getByTestId('draft-badge')).toHaveText('Confirmed · handoff disabled');
+  const preview = card.getByTestId('dry-run-request');
+  await expect(preview).toContainText('not sent');
+  await expect(preview).toContainText('"route": "STAGE"');
+  await expect(preview).toContainText('"account_id": "<SILEXX_ACCOUNT_ID>"');
+  await expect(card.getByText(/exact request that would be sent is shown/)).toBeVisible();
+  await expect(card.getByRole('button', { name: /Send draft to Silexx/ })).toHaveCount(0);
+  expect(api.calls).toContain('GET /api/drafts/d1/silexx-request');
+  expect(api.calls.some((c) => c.endsWith('/handoff'))).toBe(false);
+});
+
 test('uncertain handoff: says check Silexx, offers reconciliation, no blind retry', async ({ page }) => {
   await mockApi(page, { handoff: { state: 'uncertain', message: 'Silexx did not respond in time. Outcome unknown: check Silexx manually before doing anything else with this order.' } });
   await page.goto('/');

@@ -1,6 +1,8 @@
 import { buildRow, type AuditRow } from '../audit/chain.js';
 import {
   matchesFilter,
+  type HandoffAttemptRecord,
+  type HandoffAttemptRepo,
   type KillSwitch,
   type SessionRecord,
   type SessionRepo,
@@ -26,6 +28,7 @@ export class MemoryStore implements Store {
   private state: State = { drafts: {}, users: {}, audit: [], killSwitch: { tripped: false } };
   private queue: Promise<unknown> = Promise.resolve();
   private readonly sessionMap = new Map<string, SessionRecord>();
+  private readonly attemptMap = new Map<string, HandoffAttemptRecord>();
   failNextAudit = false;
 
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -95,6 +98,16 @@ export class MemoryStore implements Store {
     },
     deleteForUser: async (userId) => {
       for (const [id, s] of this.sessionMap) if (s.userId === userId) this.sessionMap.delete(id);
+    },
+  };
+
+  readonly handoffAttempts: HandoffAttemptRepo = {
+    get: async (key) => {
+      const a = this.attemptMap.get(key);
+      return a ? structuredClone(a) : undefined;
+    },
+    put: async (key, record) => {
+      this.attemptMap.set(key, structuredClone(record));
     },
   };
 

@@ -80,12 +80,30 @@ export interface SessionRepo {
   deleteForUser(userId: string): Promise<void>;
 }
 
+/**
+ * What the Silexx adapter knew around one send (S5.2a): order IDs on the account
+ * just before it, and the ticket ID once known. Saved before the send so a
+ * restart doesn't make later lookups less precise.
+ */
+export interface HandoffAttemptRecord {
+  baseline?: string[];
+  ticketId?: string;
+  /** The ticket ID came from field matching, not from Silexx's answer. */
+  inferred?: boolean;
+}
+
+export interface HandoffAttemptRepo {
+  get(idempotencyKey: string): Promise<HandoffAttemptRecord | undefined>;
+  put(idempotencyKey: string, record: HandoffAttemptRecord): Promise<void>;
+}
+
 export interface Store {
   /** Run `fn` atomically; transactions are serialized, so version checks and the audit chain can't race. */
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** The whole audit chain in order (append-only: there is no API to alter it). */
   auditRows(): Promise<AuditRow[]>;
   readonly sessions: SessionRepo;
+  readonly handoffAttempts: HandoffAttemptRepo;
   /** Test hook: throw from inside the next audit append to prove fail-closed behaviour. */
   failNextAudit: boolean;
   close(): Promise<void>;

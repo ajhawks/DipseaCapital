@@ -68,6 +68,17 @@ export const MIGRATIONS: readonly { id: string; sql: string }[] = [
       CREATE INDEX sessions_user_idx ON sessions (user_id);
     `,
   },
+  {
+    id: '002_handoff_attempts',
+    sql: `
+      -- Silexx send context (S5.2a): pre-send order IDs and the returned ticket ID.
+      CREATE TABLE handoff_attempts (
+        idempotency_key text PRIMARY KEY,
+        doc             jsonb NOT NULL,
+        updated_at      timestamptz NOT NULL
+      );
+    `,
+  },
 ];
 
 /** Arbitrary constant: serializes migration runs across instances starting at once. */

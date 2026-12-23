@@ -564,7 +564,7 @@ read-back (or a manual check, if there's no lookup) shows it **populated with
 matching fields and not submitted**; a forced timeout produces `uncertain` and
 reconciles correctly.
 
-**S5.2a ⬜ [Core, added Revision 3] Silexx adapter, built but locked.** After S1.4.
+**S5.2a 🔄 [Core, added Revision 3] Silexx adapter, built but locked.** After S1.4.
 There is no certification access, so nothing in this task connects to Silexx.
 - Credentials `SILEXX_USERNAME`, `SILEXX_PASSWORD`, `SILEXX_ACCOUNT_ID`,
   `SILEXX_HOST` are empty placeholders; never logged, sent to the client, or
@@ -585,6 +585,15 @@ There is no certification access, so nothing in this task connects to Silexx.
 and enums; guard tests (route ≠ STAGE, MANUAL, `parent_ord_id`, production host,
 missing credentials) all refuse; the S3.4 e2e passes against the stub; `dry_run`
 shows the request on the card and sends nothing.
+*Status 2026-12-23 (merged with S1.7):* the send-time attempt record (pre-send
+order IDs, returned ticket ID) is now saved in the store (migration
+`002_handoff_attempts`) before CreateOrder; if it can't be saved, nothing is sent.
+*Status 2026-12-22:* built and tested (see §9). Open: the Playwright suite mocks
+the API, so "S3.4 e2e against the stub" is covered by jest integration tests
+through the handoff service, not by a browser run against a live server + stub
+(moved to the S4.6 Render work, once Google sign-in exists to drive a real
+backend in the browser); every ASSUMPTION in `silexx/contract.ts` needs
+certification (S5.2) before `live` is unlocked.
 
 **S5.1 ⬜ [Core if S3.6 ships] Audio eval** (was M4.1/M4.3/M4.5). After S3.6, D10
 consent policy. ≥100 clips, ≥3 speakers, noise subset; WER and audio-to-draft vs.
@@ -737,4 +746,6 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-10-26 | M1.5 | v2 dev 94.5%, heldout 94.3%; v1 results moved to `results/archive/` |
 | 2026-10-28 | S0.1 | Spec renamed to `DESIGN_DOC.md`; `setup.md`, `DESIGN.md`, `docs/ROADMAP.md`, `docs/PLAN.md` deleted |
 | 2026-12-22 | S4.1 (interim) | Password + TOTP MFA, server-side cookie sessions, lockout, login rate limit, origin check, security headers. Server jest 112/112 (22 new auth), Playwright 10/10, build + lint clean; live smoke through Vite proxy: 401 → enroll → session → 403 foreign origin → 401 after logout; `audit:verify` ok |
+| 2026-12-22 | S5.2a (built, locked) | `services/handoff/silexx/*` + docs-shaped stub `scripts/silexx-api-stub.ts`. Server jest 220/220 (108 new: mapping/config 41, guards 28, stub modes + R-VERIFY 20, contract 8, dry run 7, secrets 4), Playwright 11/11 (dry-run card), build + lint clean. Contract run: 12 stub modes × 4 order types, every CreateOrder route `STAGE`, no `MANUAL`/`parent_ord_id`, documented names/enums only; stub never holds a routed order. Guards refuse route ≠ STAGE, MANUAL, `parent_ord_id`, production host while locked, live without unlock, missing credentials. Dry run: spies on fetch/http/https/tls/net/dns see zero calls. No Silexx host contacted |
 | 2026-12-23 | S1.7 | Postgres store (pg 8.23.1, migration `001_init`). Server jest 112/112 in-memory and 112/112 + 7 Postgres-only on Postgres 16; mutation check: removing the advisory lock breaks the concurrent-chain test. Playwright 10/10, build + lint clean. Live: migrations applied on boot, sign-in → draft → restart → session and draft survive; `audit:verify` ok (9 rows); `DELETE FROM audit_log` refused |
+| 2026-12-23 | S1.7 + S5.2a merge | Silexx adapter on the async Postgres store; attempt record persisted (`002_handoff_attempts`). Server jest 221 + 7 skipped in-memory, 228/228 on Postgres; restart-persistence test fails when the saved record is hidden (mutation check). Playwright 11/11, build + lint clean |

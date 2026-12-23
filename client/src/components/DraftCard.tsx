@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   EditableFields,
   HandoffAvailability,
@@ -6,8 +6,10 @@ import type {
   OrderDraft,
   OrderSide,
   OrderType,
+  SilexxRequestPreview,
   TimeInForce,
 } from '@silexx/shared';
+import { fetchSilexxRequest } from '../services/api.ts';
 import { WarningIcon } from './icons.tsx';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -148,6 +150,42 @@ function EditForm({ draft, onSave, onClose }: { draft: OrderDraft; onSave: (c: E
   );
 }
 
+// ── dry run (S5.2a) ───────────────────────────────────────────────────────────
+
+/** The exact Silexx request the server would send for a confirmed draft. Dry run sends nothing. */
+function DryRunRequest({ draft }: { draft: OrderDraft }) {
+  const [preview, setPreview] = useState<SilexxRequestPreview | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setPreview(null);
+    setFailed(false);
+    fetchSilexxRequest(draft)
+      .then((p) => live && setPreview(p))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+    // Rebuild only when the draft itself changes.
+  }, [draft.id, draft.version]);
+
+  return (
+    <section aria-label="Silexx dry run request" data-testid="dry-run-request" className="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Dry run: request that would be sent (not sent)</h4>
+      {failed && <p className="mt-1 text-sm text-red-800">Could not build the request preview.</p>}
+      {preview?.refusal && <p className="mt-1 text-sm font-medium text-red-800">The adapter would refuse this draft: {preview.refusal}</p>}
+      {preview?.body && (
+        <pre className="mt-2 overflow-x-auto rounded bg-white p-2 font-mono text-xs text-slate-800 ring-1 ring-slate-200">
+          {`${preview.method ?? 'POST'} ${preview.url ?? ''}\n${JSON.stringify(preview.body, null, 2)}`}
+        </pre>
+      )}
+      {preview?.notes.map((n) => (
+        <p key={n} className="mt-1 text-xs text-slate-600">{n}</p>
+      ))}
+    </section>
+  );
+}
+
 // ── card ──────────────────────────────────────────────────────────────────────
 
 export interface DraftCardProps {
@@ -250,6 +288,8 @@ export default function DraftCard(p: DraftCardProps) {
           />
         </div>
       )}
+
+      {d.state === 'confirmed' && h === 'none' && p.availability?.silexxMode === 'dry_run' && <DryRunRequest draft={d} />}
 
       {errors.length > 0 && (
         <ul aria-label="Blocking errors" className="mt-4 space-y-1">
