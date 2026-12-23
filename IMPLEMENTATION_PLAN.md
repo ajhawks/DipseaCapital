@@ -446,6 +446,23 @@ records versions plus the eval result in the audit log; the previous version is
 kept for manual rollback.
 *Accept:* a PR with a deliberately broken prompt fails CI.
 
+**S2.9 🔄 [Core] Time-in-force phrases from real speech (added 2026-12-22).** After
+S2.4, S3.6. Found with real whisper.cpp transcripts: "Buy 50 Amazon Limit 187.25 Good
+for the Day." was refused ("good for" matched the unsupported-instruction rule), and
+"Sell 500 TSLA limit 245, day." went to the LLM (~2 s) because "day" was an unexplained
+word. DAY phrasings ("good for the day", "good for day", "good for today", "for the
+day", "day order", a bare "day") are read deterministically as time in force DAY, on
+the fast path, and carried onto the draft (`timeInForce: 'DAY'`). Anything a draft
+can't hold stays refused with the existing audited `UNSUPPORTED_INSTRUCTION` refusal
+(GTC / good till cancelled / good till date / good through, IOC, FOK, accounts): the
+Silexx mapping only confirms `TIF_DAY`. Adds the eval category `tif_account` (one of
+S2.1's open categories), with whisper-style capitalization and punctuation variants
+and refusal (negative) cases. Out of scope: the bare trailing price ("…shares of
+Netflix, 286"), which was found on heldout (S2.4).
+*Accept:* `tif_account` ≥ 95% dev; DAY phrasings decided on the rule path; no
+per-category regression (`compare.mts`, McNemar p < 0.05); trap hallucinations 0;
+fast-path share not lower; unit tests for the phrases and the refusals.
+
 **S2.5 ⬜ [V1] Multi-order.** After S2.4. Segment the utterance into orders; each
 order becomes an independent draft or clarification; one failure doesn't block
 the others. *Accept:* `multi_order` ≥ 90% dev with full expectations.
