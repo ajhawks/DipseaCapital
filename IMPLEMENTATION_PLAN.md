@@ -42,8 +42,10 @@ sequence".
 instead of Render, because it is free and voice must work hosted. D3b changes to
 "Oracle Always Free (Render kept as paid fallback)"; `render.yaml` and
 `docs/deploy-render.md` stay in the repo unchanged in behaviour. New task **S4.7**
-(Oracle Always Free deployment). New open owner decisions D12 (local LLM on the
-VM), D13 (hostname) and D14 (Pay-As-You-Go upgrade).
+(Oracle Always Free deployment). Owner decisions the same day: D12 the local LLM
+may run on the firm's own Oracle VM (ADR 001 amended; still never a hosted LLM
+API), D13 hostname `orders.dipseacapital.com`, D14 upgrade to Pay-As-You-Go with
+a $1 budget alert.
 
 ---
 
@@ -141,9 +143,9 @@ Ordered by how much work they block. Code tasks that depend on them say so.
 | D9 | Eval acceptance criteria incl. per-category minimums | S2.8 gate | Start with the spec targets plus ≥90% per category and 0 trap hallucinations; ratchet upward |
 | D10 | Audit retention/archival, backup RPO/RTO, eval-audio consent | S4.6, S5.1 | Needed before the pilot, not before Phase 1 code |
 | D11 | Is a sandbox pilot enough, or must the pilot use production Silexx (traders manually submitting real orders)? | Pilot scope, S4.6 | Start in the Silexx sandbox / UAT; move to production after a clean sandbox period |
-| **D12** | May the local LLM (Ollama `llama3.1:8b`) run on the firm's Oracle VM? ADR 001 says the model runs locally only | S4.7 (`llm` profile) | **Open. Default OFF.** The compose `llm` profile and `ALLOW_INTERNAL_LLM=ollama` stay unused until the owner explicitly approves (and ADR 001 gets an update). Without it, the rule-based fast path drafts typical orders and the rest get "parsing service unavailable". On 2 ARM cores the 8B model would take several seconds per parse |
-| **D13** | Public hostname for the Oracle deploy (e.g. an `orders.dipseacapital.com` A record, or another domain) | S4.7 go-live | **Open.** Needs a DNS A record pointing at the VM's reserved public IP before Caddy can get a Let's Encrypt certificate |
-| **D14** | Upgrade the Oracle account to Pay-As-You-Go? | S4.7 | **Open; recommended.** Always Free resources stay free on PAYG, and Oracle doesn't reclaim "idle" Always Free VMs on paid accounts. Add a $1 budget alert |
+| **D12** | May the local LLM (Ollama `llama3.1:8b`) run on the firm's Oracle VM? ADR 001 says the model runs locally only | S4.7 | **Decided 2026-12-22 (owner): yes.** The model may run on a firm-controlled, self-hosted VM (Oracle Always Free); still never a hosted LLM API (ADR 001 amended). `ollama` is part of the default stack, internal network only, with `ALLOW_INTERNAL_LLM=ollama` set in the compose file. On 2 Ampere cores the model path is much slower than the Mac's 2–4 s; `LLM_TIMEOUT_MS` is raised on the VM and the latency is measured after the first deploy. The rule fast path is unaffected |
+| **D13** | Public hostname for the Oracle deploy | S4.7 go-live | **Decided 2026-12-22 (owner):** `orders.dipseacapital.com` (DNS A record → the VM's reserved public IP; the owner gets step-by-step DNS directions in `docs/deploy-oracle.md`) |
+| **D14** | Upgrade the Oracle account to Pay-As-You-Go? | S4.7 | **Decided 2026-12-22 (owner): yes**, with a $1 budget alert. Always Free resources stay free on PAYG, and Oracle doesn't reclaim "idle" Always Free VMs on paid accounts |
 
 ---
 
@@ -656,8 +658,8 @@ Caddy (the only service with published ports; Let's Encrypt HTTPS, HSTS, request
 size limit, access logs without query strings), the app from the repo
 `Dockerfile` (native arm64), Postgres 16 (named volume, internal network),
 whisper.cpp `whisper-server` built from a pinned upstream tag (CPU-only, non-root,
-model mounted read-only, internal only), and Ollama under an `llm` profile that
-stays OFF until D12 is approved. Healthchecks, memory limits, log rotation,
+model mounted read-only, internal only), and Ollama `llama3.1:8b` (D12 approved:
+default stack, internal only, `ALLOW_INTERNAL_LLM=ollama`). Healthchecks, memory limits, log rotation,
 secrets only in `/opt/voe/.env` on the VM. The production safety checks apply to
 any hosted target (`DEPLOY_TARGET=oracle`), not just Render: no Silexx setting,
 `SILEXX_MODE=off`, `LLM_BASE_URL` unset/loopback or (only with
@@ -672,7 +674,8 @@ all services healthy, client + `/api/health` (HSTS) + `/api/auth/session` 401
 through Caddy, a real transcription through the internal whisper service, only
 Caddy's ports published, `backup.sh` → `restore.sh` into a fresh database with
 `audit:verify` ok; build, lint, jest (memory + Postgres) and Playwright green.
-Open owner steps: Oracle account + VM, DNS (D13), Google redirect URI, first admin.
+Open owner steps: Oracle account + VM, DNS A record for `orders.dipseacapital.com`,
+Google redirect URI, first admin, model downloads on the VM, LLM latency check.
 
 **S4.3 ⬜ [V1] Settings + history.** After S1.2, S4.1. Per-user defaults seeded from
 built-ins (seeding never overwrites saved values). Drafts snapshot the settings
