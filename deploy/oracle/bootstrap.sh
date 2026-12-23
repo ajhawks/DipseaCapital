@@ -156,7 +156,11 @@ ALIAS="alias voe='docker compose -p voe --env-file $VOE_ROOT/.env -f $VOE_ROOT/a
 grep -qxF "$ALIAS" "$HOME/.bashrc" || echo "$ALIAS" >> "$HOME/.bashrc"
 
 log "8/8 nightly backup timer"
-sudo install -m 644 "$VOE_ROOT/app/deploy/oracle/systemd/voe-backup.service" /etc/systemd/system/voe-backup.service
+# The unit runs as whoever runs this script (ubuntu by default; GCE with OS Login
+# uses a different name, set via DEPLOY_USER).
+sed -e "s/^User=ubuntu$/User=$DEPLOY_USER/" -e "s/^Group=ubuntu$/Group=$(id -gn)/" \
+  "$VOE_ROOT/app/deploy/oracle/systemd/voe-backup.service" \
+  | sudo install -m 644 /dev/stdin /etc/systemd/system/voe-backup.service
 sudo install -m 644 "$VOE_ROOT/app/deploy/oracle/systemd/voe-backup.timer" /etc/systemd/system/voe-backup.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now voe-backup.timer >/dev/null
