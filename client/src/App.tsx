@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import AdminPage from './components/AdminPage.tsx';
 import SignIn from './components/SignIn.tsx';
-import Workspace from './ui/index.tsx';
+import Workspace from './ui/final/Workspace.tsx';
+import { FOCUS } from './components/AppHeader.tsx';
 import { fetchSession, logout, setSessionEndedHandler } from './services/api';
 
 type Auth = { kind: 'checking' } | { kind: 'signedOut'; notice: string | null } | { kind: 'signedIn'; userId: string; isAdmin: boolean };
@@ -35,12 +36,12 @@ export default function App() {
   }
 
   if (auth.kind === 'checking') {
-    return <div className="min-h-screen bg-slate-50" aria-busy="true" />;
+    return <div className="min-h-screen bg-stone-50" aria-busy="true" />;
   }
 
   if (auth.kind === 'signedOut') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-slate-100 via-slate-50 to-blue-50 p-4 antialiased">
+      <div className="flex min-h-screen items-center justify-center bg-stone-50 p-4 text-stone-900 antialiased">
         <SignIn notice={auth.notice} onSignedIn={checkSession} />
       </div>
     );
@@ -55,7 +56,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => go('admin')}
-          className="fixed bottom-3 right-3 z-50 rounded-full bg-black/70 px-3 py-1.5 text-xs font-medium text-white shadow-lg hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white"
+          className={`fixed bottom-4 right-4 z-50 rounded-full bg-white px-4 py-2 text-sm font-semibold text-indigo-700 shadow-[0_1px_2px_rgb(28_25_23/0.05),0_8px_24px_-8px_rgb(28_25_23/0.2)] ring-1 ring-stone-200 transition hover:bg-indigo-50 ${FOCUS}`}
         >
           Admin
         </button>

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ApiRequestError, fetchPendingSignIn, GOOGLE_SIGN_IN_URL, submitMfaCode } from '../services/api';
+import { BrandMark, FOCUS } from './AppHeader.tsx';
+import { ShieldIcon } from './icons.tsx';
 
 type Step =
   | { kind: 'loading' }
@@ -9,9 +11,8 @@ type Step =
   | { kind: 'backup'; codes: string[] };
 
 const INPUT =
-  'w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm shadow-sm transition-shadow focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500';
-const BUTTON =
-  'w-full rounded-lg bg-gradient-to-b from-blue-500 to-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition hover:from-blue-600 hover:to-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-60';
+  'w-full rounded-2xl bg-stone-50 px-4 py-3 text-base text-stone-900 ring-1 ring-inset ring-stone-200 transition focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500';
+const BUTTON = `w-full rounded-full bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500 ${FOCUS}`;
 
 /** Messages for the reasons the server puts in `?signin_error=` after Google. */
 const SIGN_IN_ERRORS: Record<string, string> = {
@@ -74,19 +75,23 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
   }
 
   return (
-    <div className="w-full max-w-sm space-y-5 rounded-2xl bg-white p-8 shadow-card ring-1 ring-slate-900/5">
-      <div className="text-center">
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">Silexx Voice Order Entry</h1>
-        <p className="mt-1 text-sm text-slate-500">Drafts only. Orders are never submitted automatically.</p>
+    <div className="w-full max-w-md space-y-6 rounded-3xl bg-white p-10 shadow-[0_1px_2px_rgb(28_25_23/0.05),0_12px_32px_-12px_rgb(28_25_23/0.12)] ring-1 ring-stone-200/80">
+      <div className="flex flex-col items-center text-center">
+        <BrandMark size="lg" />
+        <h1 className="mt-4 text-2xl font-semibold tracking-tight text-stone-900">Silexx Voice Order Entry</h1>
+        <p className="mt-3 flex items-center gap-2 rounded-full bg-indigo-50 px-3.5 py-1.5 text-sm text-indigo-950 ring-1 ring-inset ring-indigo-100">
+          <ShieldIcon className="h-4 w-4 shrink-0 text-indigo-600" />
+          Drafts only. Orders are never submitted automatically.
+        </p>
       </div>
 
       {notice && (
-        <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-600/20">
+        <p role="status" className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950 ring-1 ring-inset ring-amber-200">
           {notice}
         </p>
       )}
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800 ring-1 ring-red-600/20">
+        <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-900 ring-1 ring-inset ring-red-200">
           {error}
         </p>
       )}
@@ -97,26 +102,26 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
         <div className="space-y-3">
           <a
             href={GOOGLE_SIGN_IN_URL}
-            className="flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+            className={`flex w-full items-center justify-center gap-3 rounded-full bg-white px-5 py-3 text-base font-semibold text-stone-800 shadow-sm ring-1 ring-inset ring-stone-300 transition hover:bg-stone-50 ${FOCUS}`}
           >
             <GoogleMark />
             Sign in with Google
           </a>
-          <p className="text-center text-xs text-slate-500">Use your @dipseacapital.com account. You’ll then enter a code from your authenticator app.</p>
+          <p className="text-center text-sm text-stone-500">Use your @dipseacapital.com account. You’ll then enter a code from your authenticator app.</p>
         </div>
       )}
 
       {step.kind === 'enroll' && (
         <div className="space-y-3 text-center">
-          <h2 className="text-sm font-semibold text-slate-900">Set up your authenticator</h2>
-          <p className="text-sm text-slate-600">
-            Signed in with Google as <span className="font-medium text-slate-800">{step.email}</span>. Scan this with Google Authenticator,
+          <h2 className="text-lg font-semibold text-stone-900">Set up your authenticator</h2>
+          <p className="text-sm text-stone-600">
+            Signed in with Google as <span className="font-medium text-stone-900">{step.email}</span>. Scan this with Google Authenticator,
             Microsoft Authenticator or a similar app, then enter the 6-digit code it shows.
           </p>
-          <img src={step.qrDataUrl} alt="Authenticator setup QR code" className="mx-auto h-44 w-44" />
-          <details className="text-xs text-slate-500">
-            <summary className="cursor-pointer">Can't scan? Enter this key instead</summary>
-            <code className="mt-1 block break-all font-mono text-slate-700">{step.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
+          <img src={step.qrDataUrl} alt="Authenticator setup QR code" className="mx-auto h-44 w-44 rounded-2xl bg-white p-2 ring-1 ring-stone-200" />
+          <details className="text-sm text-stone-500">
+            <summary className={`cursor-pointer rounded ${FOCUS}`}>Can't scan? Enter this key instead</summary>
+            <code className="mt-2 block break-all rounded-xl bg-stone-50 px-3 py-2 font-mono text-stone-800 ring-1 ring-stone-200">{step.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
           </details>
         </div>
       )}
@@ -124,12 +129,12 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
       {(step.kind === 'mfa' || step.kind === 'enroll') && (
         <form onSubmit={submitCode} className="space-y-4" aria-label="Authenticator code">
           {step.kind === 'mfa' && (
-            <p className="text-center text-sm text-slate-600">
-              Signed in with Google as <span className="font-medium text-slate-800">{step.email}</span>.
+            <p className="text-center text-sm text-stone-600">
+              Signed in with Google as <span className="font-medium text-stone-900">{step.email}</span>.
             </p>
           )}
           <div className="space-y-1.5">
-            <label htmlFor="code" className="block text-sm font-medium text-slate-700">
+            <label htmlFor="code" className="block text-sm font-medium text-stone-700">
               {step.kind === 'mfa' ? 'Code from your authenticator app' : '6-digit code'}
             </label>
             <input
@@ -139,12 +144,12 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
               autoComplete="one-time-code"
               maxLength={16}
               autoFocus
-              className={`${INPUT} text-center font-mono text-lg tracking-[0.3em]`}
+              className={`${INPUT} text-center font-mono text-xl tracking-[0.3em]`}
             />
-            {step.kind === 'mfa' && <p className="text-xs text-slate-500">Lost your phone? Enter one of your backup codes instead.</p>}
+            {step.kind === 'mfa' && <p className="text-sm text-stone-500">Lost your phone? Enter one of your backup codes instead.</p>}
           </div>
           <button type="submit" disabled={busy} className={BUTTON}>Verify</button>
-          <a href={GOOGLE_SIGN_IN_URL} className="block w-full text-center text-sm text-slate-500 hover:text-slate-700">
+          <a href={GOOGLE_SIGN_IN_URL} className={`block w-full rounded-full py-1 text-center text-sm text-stone-500 hover:text-stone-800 ${FOCUS}`}>
             Use a different Google account
           </a>
         </form>
@@ -152,12 +157,12 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
 
       {step.kind === 'backup' && (
         <div className="space-y-4">
-          <h2 className="text-sm font-semibold text-slate-900">Save your backup codes</h2>
-          <p className="text-sm text-slate-600">
+          <h2 className="text-lg font-semibold text-stone-900">Save your backup codes</h2>
+          <p className="text-sm text-stone-600">
             If you lose your phone, each of these codes signs you in once. They won’t be shown again. Store them somewhere safe, such as a
             password manager.
           </p>
-          <ul className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 font-mono text-sm text-slate-800 ring-1 ring-slate-200" aria-label="Backup codes">
+          <ul className="grid grid-cols-2 gap-2 rounded-2xl bg-stone-50 p-4 font-mono text-sm text-stone-800 ring-1 ring-inset ring-stone-200" aria-label="Backup codes">
             {step.codes.map((c) => (
               <li key={c}>{c}</li>
             ))}

@@ -1,8 +1,9 @@
 import type { HandoffAvailability, OrderDraft, OrderType } from '@silexx/shared';
 
 /**
- * Pure helpers for variant B. The badge labels are the R-VERIFY copy and must stay
- * word-for-word identical to the classic card (`components/DraftCard.tsx`).
+ * Pure helpers for the trader workspace: the readback sentence, the R-VERIFY
+ * badge (copy is word-for-word from DESIGN_DOC R-VERIFY; do not reword), and
+ * the four-step lifecycle drawn on each ticket.
  */
 
 export const money = (n: number | undefined) => (n !== undefined ? `$${n.toFixed(2)}` : '—');
@@ -13,6 +14,22 @@ export const ORDER_TYPE_LABEL: Record<OrderType, string> = {
   STOP: 'Stop (market)',
   STOP_LIMIT: 'Stop-limit',
 };
+
+/** Plain-English restatement: the on-screen readback of exactly what will be handed off. */
+export function orderSentence(d: OrderDraft): string {
+  const action = d.side === 'BUY' ? 'buy' : 'sell';
+  const unit = d.quantity === 1 ? 'share' : 'shares';
+  const price =
+    d.orderType === 'MARKET'
+      ? 'at the market'
+      : d.orderType === 'LIMIT'
+        ? `with a limit of ${money(d.limitPrice)}`
+        : d.orderType === 'STOP'
+          ? `with a stop of ${money(d.stopPrice)} (stop-market)`
+          : `with a stop of ${money(d.stopPrice)} and a limit of ${money(d.limitPrice)}`;
+  const tif = d.timeInForce ? `, ${d.timeInForce}` : '';
+  return `Draft order to ${action} ${d.quantity.toLocaleString()} ${unit} of ${d.symbol} ${price}${tif}.`;
+}
 
 export type Tone = 'red' | 'amber' | 'blue' | 'green' | 'neutral';
 
@@ -40,6 +57,23 @@ export function badgeFor(d: OrderDraft, availability: HandoffAvailability | null
   if (d.state === 'confirmed' && availability?.enabled === false) return { label: 'Confirmed · handoff disabled', tone: 'neutral' };
   return { label: 'Confirmed', tone: 'blue' };
 }
+
+/** Badge pill colours; the ticket's left edge uses the matching ACCENT_BAR. */
+export const BADGE: Record<Tone, string> = {
+  red: 'bg-red-50 text-red-800 ring-red-200',
+  amber: 'bg-amber-50 text-amber-900 ring-amber-200',
+  blue: 'bg-indigo-50 text-indigo-800 ring-indigo-200',
+  green: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  neutral: 'bg-stone-100 text-stone-700 ring-stone-200',
+};
+
+export const ACCENT_BAR: Record<Tone, string> = {
+  red: 'bg-red-500',
+  amber: 'bg-amber-400',
+  blue: 'bg-indigo-500',
+  green: 'bg-emerald-500',
+  neutral: 'bg-stone-300',
+};
 
 // ── lifecycle stepper ─────────────────────────────────────────────────────────
 

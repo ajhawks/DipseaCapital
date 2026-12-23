@@ -2,29 +2,34 @@ import { useEffect, useRef, useState } from 'react';
 import type { HandoffAvailability, OrderDraft } from '@silexx/shared';
 import { useVoiceCapture } from '../../hooks/useVoiceCapture.ts';
 import { useDrafts } from '../../hooks/useDrafts.ts';
-import { MicIcon, SpinnerIcon, StopIcon } from '../../components/icons.tsx';
-import type { WorkspaceProps } from '../types.ts';
-import TicketCard, { badgeFor, TONE } from './TicketCard.tsx';
+import { MicIcon, ShieldIcon, SpinnerIcon, StopIcon } from '../../components/icons.tsx';
+import AppHeader, { FOCUS } from '../../components/AppHeader.tsx';
+import TicketCard from './TicketCard.tsx';
+import { BADGE, badgeFor } from './lifecycle.ts';
 import { useUtteranceLog, type Utterance } from './useUtteranceLog.ts';
 
 /**
- * Variant C · voice-first split screen (S3.8).
- * Left, on lilac: the microphone, the live transcript, the typed alternative and
- * a log of everything said. Right, on sand: the paper tickets those words made.
- * Each utterance and its tickets share a "#n" tag; selecting either one marks the
- * other in gold, so "what I said" and "what it made" are always paired.
+ * The trader workspace (S3.8 final): variant C's voice-first split screen in
+ * variant B's calm, light card style.
+ * Left: the microphone, the live transcript, the typed alternative and a log of
+ * everything said. Right: the tickets those words made. Each utterance and its
+ * tickets share a "#n" tag; selecting either one marks the other in indigo, so
+ * "what I said" and "what it made" are always paired.
  */
 
-const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6d2e7a] focus-visible:ring-offset-2';
+export interface WorkspaceProps {
+  userId: string;
+  onSignOut: () => void;
+}
 
 // ── push-to-talk ──────────────────────────────────────────────────────────────
 
 function TalkButton({ isRecording, isLoading, onToggle }: { isRecording: boolean; isLoading: boolean; onToggle: () => void }) {
   return (
-    <div className="relative flex h-44 w-44 items-center justify-center">
+    <div className="relative flex h-40 w-40 items-center justify-center">
       {/* Decorative rings: calm when idle, pulsing while listening. */}
-      <span aria-hidden="true" className={`absolute inset-0 rounded-full border-2 ${isRecording ? 'border-rose-400/60 animate-ping motion-reduce:animate-none' : 'border-[#cdb9d6]'}`} />
-      <span aria-hidden="true" className={`absolute inset-3 rounded-full ${isRecording ? 'bg-rose-200/60' : 'bg-[#e2d4ec]'}`} />
+      <span aria-hidden="true" className={`absolute inset-0 rounded-full ${isRecording ? 'bg-red-100 animate-ping motion-reduce:animate-none' : 'bg-indigo-50'}`} />
+      <span aria-hidden="true" className={`absolute inset-3 rounded-full ${isRecording ? 'bg-red-100' : 'bg-indigo-100/70'}`} />
       <button
         type="button"
         onClick={onToggle}
@@ -33,22 +38,22 @@ function TalkButton({ isRecording, isLoading, onToggle }: { isRecording: boolean
         aria-pressed={isRecording}
         aria-keyshortcuts="Alt+V"
         className={[
-          'relative flex h-32 w-32 items-center justify-center rounded-full text-white shadow-xl transition active:scale-95',
-          'focus:outline-none focus-visible:ring-4 focus-visible:ring-offset-4 focus-visible:ring-offset-[#ece3f3]',
+          'relative flex h-28 w-28 items-center justify-center rounded-full text-white shadow-lg transition active:scale-95',
+          'focus:outline-none focus-visible:ring-4 focus-visible:ring-offset-4 focus-visible:ring-offset-white',
           isLoading
-            ? 'cursor-wait bg-[#8d7a97]'
+            ? 'cursor-wait bg-stone-400'
             : isRecording
-              ? 'bg-gradient-to-b from-rose-600 to-rose-700 shadow-rose-700/40 hover:from-rose-700 focus-visible:ring-rose-500'
-              : 'bg-gradient-to-b from-[#7d3a8b] to-[#55235f] shadow-[#55235f]/40 hover:from-[#6d2e7a] focus-visible:ring-[#6d2e7a]',
+              ? 'bg-red-600 shadow-red-600/30 hover:bg-red-700 focus-visible:ring-red-500'
+              : 'bg-indigo-600 shadow-indigo-600/30 hover:bg-indigo-700 focus-visible:ring-indigo-500',
         ].join(' ')}
       >
-        {isLoading ? <SpinnerIcon className="h-10 w-10" /> : isRecording ? <StopIcon className="h-12 w-12" /> : <MicIcon className="h-12 w-12" />}
+        {isLoading ? <SpinnerIcon className="h-9 w-9" /> : isRecording ? <StopIcon className="h-11 w-11" /> : <MicIcon className="h-11 w-11" />}
       </button>
     </div>
   );
 }
 
-// ── typed entry (same label, button and behaviour as the shared TextEntry) ──────
+// ── typed entry ───────────────────────────────────────────────────────────────
 
 function TypedEntry({ disabled, onSubmit }: { disabled: boolean; onSubmit: (text: string) => void }) {
   const [text, setText] = useState('');
@@ -73,12 +78,12 @@ function TypedEntry({ disabled, onSubmit }: { disabled: boolean; onSubmit: (text
         onChange={(e) => setText(e.target.value)}
         placeholder="Or type it: buy 100 AAPL at 195.50"
         autoComplete="off"
-        className="min-w-0 flex-1 rounded-full border border-[#cdb9d6] bg-white px-4 py-2.5 text-sm text-[#2d1838] placeholder:text-[#76657f] focus:outline-none focus:ring-2 focus:ring-[#6d2e7a]"
+        className="min-w-0 flex-1 rounded-2xl bg-stone-50 px-4 py-3 text-base text-stone-900 ring-1 ring-inset ring-stone-200 placeholder:text-stone-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
       />
       <button
         type="submit"
         disabled={disabled || !text.trim()}
-        className={`rounded-full bg-[#4a2453] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#3a1c42] disabled:opacity-50 ${FOCUS_RING} focus-visible:ring-offset-[#ece3f3]`}
+        className={`rounded-2xl bg-white px-5 py-3 text-sm font-semibold text-indigo-700 ring-1 ring-inset ring-stone-300 transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:text-stone-500 disabled:hover:bg-white ${FOCUS}`}
       >
         Draft it
       </button>
@@ -91,7 +96,7 @@ function TypedEntry({ disabled, onSubmit }: { disabled: boolean; onSubmit: (text
 function outcomeLine(u: Utterance, byId: Map<string, OrderDraft>, availability: HandoffAvailability | null) {
   switch (u.status) {
     case 'interpreting':
-      return <span className="text-[#5b4a66]">Interpreting…</span>;
+      return <span className="text-stone-500">Interpreting…</span>;
     case 'clarify':
       return <span className="font-semibold text-amber-900">Needs a choice: see the right</span>;
     case 'refused':
@@ -99,16 +104,16 @@ function outcomeLine(u: Utterance, byId: Map<string, OrderDraft>, availability: 
     case 'error':
       return <span className="font-semibold text-red-800">Could not interpret</span>;
     case 'nothing':
-      return <span className="text-[#5b4a66]">No ticket made</span>;
+      return <span className="text-stone-500">No ticket made</span>;
     case 'drafted':
       return (
         <span className="flex flex-wrap gap-1.5">
           {u.draftIds.map((id) => {
             const d = byId.get(id);
-            if (!d) return <span key={id} className="text-[#5b4a66] line-through">ticket cancelled</span>;
+            if (!d) return <span key={id} className="text-stone-500 line-through">ticket cancelled</span>;
             const b = badgeFor(d, availability);
             return (
-              <span key={id} className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset ${TONE[b.tone]}`}>
+              <span key={id} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${BADGE[b.tone]}`}>
                 {d.side} {d.quantity.toLocaleString()} {d.symbol} · {b.label}
               </span>
             );
@@ -132,7 +137,11 @@ function UtteranceLog({
   onPick: (u: Utterance) => void;
 }) {
   if (log.length === 0) {
-    return <p className="rounded-2xl border border-dashed border-[#cdb9d6] px-4 py-5 text-sm text-[#5b4a66]">Everything you say or type this session is listed here, paired with the ticket it made.</p>;
+    return (
+      <p className="rounded-2xl border-2 border-dashed border-stone-200 px-4 py-5 text-sm text-stone-500">
+        Everything you say or type this session is listed here, paired with the ticket it made.
+      </p>
+    );
   }
   return (
     <ol className="space-y-2" aria-label="What you said, newest first">
@@ -141,23 +150,28 @@ function UtteranceLog({
         const linked = u.draftIds.some((id) => byId.has(id));
         const body = (
           <>
-            <span className="flex items-center gap-2 text-xs text-[#5b4a66]">
-              <span className={`rounded-full px-2 py-0.5 font-mono font-bold ${selected ? 'bg-[#4a2453] text-white' : 'bg-white text-[#4a2453] ring-1 ring-inset ring-[#cdb9d6]'}`}>#{u.n}</span>
+            <span className="flex items-center gap-2 text-xs text-stone-500">
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono font-bold ${selected ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-700 ring-1 ring-inset ring-indigo-200'}`}
+              >
+                #{u.n}
+              </span>
               <span>{u.source === 'voice' ? 'Spoken' : 'Typed'}</span>
               <span aria-hidden="true">·</span>
               <time dateTime={u.at.toISOString()}>{u.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
             </span>
-            <span className="mt-1.5 block text-[15px] leading-snug text-[#2d1838]">
+            <span className="mt-1.5 block text-[15px] leading-snug text-stone-900">
               {/* The highlighter mark is the visual link to the selected ticket. */}
-              <mark className={`rounded px-0.5 italic ${selected ? 'bg-[#f7d96b] text-[#2d1838]' : 'bg-transparent text-[#2d1838]'}`}>&ldquo;{u.text}&rdquo;</mark>
-              {u.chosenSymbol && <span className="ml-1 text-xs font-semibold not-italic text-[#4a2453]">(you chose {u.chosenSymbol})</span>}
+              <mark className={`rounded px-0.5 italic text-stone-900 ${selected ? 'bg-indigo-100' : 'bg-transparent'}`}>&ldquo;{u.text}&rdquo;</mark>
+              {u.chosenSymbol && <span className="ml-1 text-xs font-semibold not-italic text-indigo-700">(you chose {u.chosenSymbol})</span>}
             </span>
             <span className="mt-2 block text-xs">{outcomeLine(u, byId, availability)}</span>
           </>
         );
         const shell = [
           'relative block w-full rounded-2xl px-4 py-3 text-left transition',
-          selected ? 'bg-[#fff8dc] shadow-md ring-2 ring-[#e3bd3c] lg:rounded-r-none lg:w-[calc(100%+1.5rem)]' : 'bg-white/70 ring-1 ring-[#ddd0e6]',
+          // The selected entry reaches across to the ticket pane, like a tab.
+          selected ? 'bg-indigo-50 ring-2 ring-indigo-500 lg:w-[calc(100%+1.5rem)] lg:rounded-r-none' : 'bg-white ring-1 ring-stone-200',
         ].join(' ');
         return (
           <li key={u.n}>
@@ -167,11 +181,11 @@ function UtteranceLog({
                 aria-label={`#${u.n}: ${u.text}. Show its ticket`}
                 aria-current={selected ? 'true' : undefined}
                 onClick={() => onPick(u)}
-                className={`${shell} hover:bg-white ${FOCUS_RING} focus-visible:ring-offset-[#ece3f3]`}
+                className={`${shell} ${selected ? '' : 'hover:bg-stone-50'} ${FOCUS}`}
               >
                 {body}
                 {selected && (
-                  <span aria-hidden="true" className="absolute -right-0 top-1/2 hidden -translate-y-1/2 text-lg font-bold text-[#b48a0f] lg:block lg:pr-2">
+                  <span aria-hidden="true" className="absolute right-0 top-1/2 hidden -translate-y-1/2 pr-3 text-lg font-bold text-indigo-600 lg:block">
                     →
                   </span>
                 )}
@@ -186,9 +200,36 @@ function UtteranceLog({
   );
 }
 
+function EmptyTickets() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border-2 border-dashed border-stone-200 px-8 py-16 text-center">
+      <svg aria-hidden="true" viewBox="0 0 96 72" className="h-20 w-28">
+        <rect x="14" y="14" width="68" height="48" rx="10" className="fill-stone-100" />
+        <rect x="6" y="6" width="68" height="48" rx="10" className="fill-white stroke-stone-300" strokeWidth="2" />
+        <rect x="16" y="18" width="34" height="5" rx="2.5" className="fill-indigo-200" />
+        <rect x="16" y="29" width="48" height="4" rx="2" className="fill-stone-200" />
+        <rect x="16" y="38" width="40" height="4" rx="2" className="fill-stone-200" />
+      </svg>
+      <h3 className="mt-5 text-xl font-semibold text-stone-900">No tickets yet</h3>
+      <p className="mt-2 max-w-md text-base text-stone-600">
+        Say or type one order on the left. Its ticket appears here, next to the words it came from, for you to read back, check and confirm.
+      </p>
+      <ul aria-label="Examples" className="mt-6 flex flex-wrap justify-center gap-2 text-sm text-stone-600">
+        {['buy 100 AAPL at 195.50', 'sell 50 MSFT at market', 'buy 200 NVDA stop 120 limit 121'].map((ex) => (
+          <li key={ex} className="rounded-full bg-white px-3.5 py-1.5 ring-1 ring-stone-200">
+            &ldquo;{ex}&rdquo;
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const KBD = 'rounded-md border border-stone-300 bg-white px-1.5 py-0.5 font-mono text-[11px] text-stone-700';
+
 // ── screen ────────────────────────────────────────────────────────────────────
 
-export default function VoiceFirstWorkspace({ userId, onSignOut }: WorkspaceProps) {
+export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
   const { isRecording, transcript, error: speechError, startRecording, stopRecording } = useVoiceCapture();
   const d = useDrafts();
   const { log, begin, newestDraftId } = useUtteranceLog(d);
@@ -264,66 +305,67 @@ export default function VoiceFirstWorkspace({ userId, onSignOut }: WorkspaceProp
         : 'Press the microphone or type an order.';
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f7f1e7] text-[#2d1838] antialiased lg:h-screen">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4d8c4] bg-[#fbf7f0] px-6 py-3">
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#4a2453] text-white">
-            <MicIcon className="h-5 w-5" />
+    <div className="flex min-h-screen flex-col bg-stone-50 text-stone-900 antialiased lg:h-screen">
+      <AppHeader title="Voice Order Entry" subtitle="Drafts for Silexx">
+        <span className="flex items-center gap-2 rounded-full bg-stone-100 py-1 pl-1 pr-3 text-sm font-medium text-stone-700">
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-xs font-bold uppercase text-indigo-700 ring-1 ring-stone-200">
+            {userId.slice(0, 1)}
           </span>
-          <h1 className="text-base font-bold tracking-tight">Silexx Voice Order Entry</h1>
-        </div>
-        {/* Persistent safety notice: visible on every state of the screen. */}
-        <p className="order-last w-full rounded-full bg-amber-100 px-4 py-1.5 text-center text-sm font-semibold text-amber-900 ring-1 ring-inset ring-amber-700/25 md:order-none md:w-auto">
-          Drafts only. Nothing is submitted by this app; you review and submit in Silexx.
+          <span>{userId}</span>
+        </span>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className={`rounded-full px-4 py-2 text-sm font-semibold text-stone-600 transition hover:bg-stone-100 hover:text-stone-900 ${FOCUS}`}
+        >
+          Sign out
+        </button>
+      </AppHeader>
+
+      {/* Persistent safety notice: visible on every state of the screen. */}
+      <div className="flex items-center gap-3 border-b border-indigo-100 bg-indigo-50 px-6 py-2.5 text-indigo-950 xl:px-8">
+        <ShieldIcon className="h-5 w-5 shrink-0 text-indigo-600" />
+        <p className="text-sm">
+          <span className="font-semibold">Drafts only.</span> Nothing is submitted by this app: it prepares drafts, and you review and submit every order
+          yourself in Silexx.
         </p>
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-medium text-[#4a2453]">{userId}</span>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className={`rounded-full px-3 py-1.5 text-sm font-semibold text-[#4a2453] ring-1 ring-inset ring-[#cdb9d6] transition hover:bg-[#f1e8f5] ${FOCUS_RING} focus-visible:ring-offset-[#fbf7f0]`}
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
+      </div>
 
       <div className="grid flex-1 lg:min-h-0 lg:grid-cols-[minmax(400px,38%)_1fr]">
         {/* ── left: what I said ── */}
-        <section aria-label="Order input" className="flex flex-col gap-5 bg-[#ece3f3] px-6 pb-16 pt-6 lg:min-h-0 lg:overflow-y-auto">
+        <section aria-label="Order input" className="flex flex-col gap-6 bg-white px-6 pb-16 pt-6 lg:min-h-0 lg:overflow-y-auto">
           <div className="flex flex-col items-center gap-2 text-center">
             <TalkButton isRecording={isRecording} isLoading={d.isParsing} onToggle={toggle} />
-            <p aria-live="polite" className="text-sm font-semibold text-[#4a2453]">
+            <p aria-live="polite" className="text-base font-semibold text-stone-800">
               {status}
             </p>
-            <p className="text-xs text-[#5b4a66]">
-              Tap to talk, tap again to stop. Keyboard: <kbd className="rounded border border-[#cdb9d6] bg-white px-1.5 py-0.5 font-mono text-[11px]">Alt</kbd> +{' '}
-              <kbd className="rounded border border-[#cdb9d6] bg-white px-1.5 py-0.5 font-mono text-[11px]">V</kbd>
+            <p className="text-sm text-stone-500">
+              Tap to talk, tap again to stop. Keyboard: <kbd className={KBD}>Alt</kbd> + <kbd className={KBD}>V</kbd>
             </p>
             {speechError && (
-              <p role="alert" className="text-sm font-semibold text-red-800">
+              <p role="alert" className="text-sm font-medium text-red-700">
                 Microphone error: {speechError}. You can type the order instead.
               </p>
             )}
           </div>
 
           <div>
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#5b4a66]">You said</p>
+            <p className="mb-2 text-sm font-semibold text-stone-500">You said</p>
             <div
               role="log"
               aria-live="polite"
               aria-label="Live transcript"
-              className={`min-h-[5rem] rounded-2xl bg-white px-5 py-4 text-xl leading-snug shadow-sm ring-1 ${isRecording ? 'ring-2 ring-rose-400' : 'ring-[#ddd0e6]'}`}
+              className={`min-h-[5rem] rounded-2xl bg-stone-50 px-5 py-4 text-xl leading-snug ${isRecording ? 'ring-2 ring-red-400' : 'ring-1 ring-inset ring-stone-200'}`}
             >
               {transcript ? (
-                <span className="italic text-[#2d1838]">&ldquo;{transcript}&rdquo;</span>
+                <span className="italic text-stone-900">&ldquo;{transcript}&rdquo;</span>
               ) : isRecording ? (
-                <span className="flex items-center gap-2 text-base text-[#5b4a66]">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-rose-600 animate-pulse motion-reduce:animate-none" />
+                <span className="flex items-center gap-2 text-base text-stone-500">
+                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse motion-reduce:animate-none" />
                   Listening…
                 </span>
               ) : (
-                <span className="select-none text-base text-[#76657f]">Your words will appear here as you speak…</span>
+                <span className="select-none text-base text-stone-500">Your words will appear here as you speak…</span>
               )}
             </div>
           </div>
@@ -331,53 +373,59 @@ export default function VoiceFirstWorkspace({ userId, onSignOut }: WorkspaceProp
           <TypedEntry disabled={d.isParsing} onSubmit={(t) => submit(t, 'typed')} />
 
           <div>
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#5b4a66]">What you said</h2>
+            <h2 className="mb-2 text-sm font-semibold text-stone-500">What you said</h2>
             <UtteranceLog log={log} byId={byId} availability={d.availability} selectedN={selectedN} onPick={pick} />
           </div>
-          <p className="mt-auto text-[11px] text-[#5b4a66]">Audio is never recorded or stored. Only the words are kept, on this screen, until you reload.</p>
+          <p className="mt-auto text-xs text-stone-500">Audio is never recorded or stored. Only the words are kept, on this screen, until you reload.</p>
         </section>
 
         {/* ── right: what it made ── */}
-        <section aria-label="Tickets" className="flex flex-col gap-4 px-6 pb-16 pt-6 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-[#e4d8c4] xl:px-10">
+        <section aria-label="Tickets" className="flex flex-col gap-5 px-6 pb-16 pt-6 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-stone-200 xl:px-10">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-600">Tickets made from what you said</h2>
+            <h2 className="text-lg font-semibold text-stone-900">
+              Tickets
+              <span className="ml-2 text-sm font-normal text-stone-500">made from what you said</span>
+            </h2>
             {d.drafts.length > 0 && (
-              <span className="text-xs text-stone-600">
+              <span className="text-sm text-stone-500">
                 {d.drafts.length} open {d.drafts.length === 1 ? 'draft' : 'drafts'}
               </span>
             )}
           </div>
 
-          <div aria-live="polite" className="space-y-3 empty:hidden">
+          <div aria-live="polite" className="space-y-4 empty:hidden">
             {d.error && (
-              <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800 ring-1 ring-red-700/25">
+              <p role="alert" className="rounded-2xl bg-red-50 px-5 py-4 text-base font-medium text-red-900 ring-1 ring-inset ring-red-200">
                 {d.error}
               </p>
             )}
             {d.refusals.map((r) => (
-              <p key={r.code} role="alert" data-testid="refusal" className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-700/25">
-                {clarifyFor && <span className="mr-2 rounded-full bg-red-800 px-2 py-0.5 font-mono text-xs font-bold text-white">#{clarifyFor.n}</span>}
-                <span className="font-semibold">Not drafted. </span>
-                {r.message}
-              </p>
+              <div key={r.code} role="alert" data-testid="refusal" className="rounded-3xl bg-white px-6 py-5 ring-1 ring-inset ring-red-200">
+                <p className="text-base text-stone-800">
+                  {clarifyFor && <span className="mr-2 rounded-full bg-red-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white">#{clarifyFor.n}</span>}
+                  <span className="mr-2 inline-block rounded-full bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-800">Not drafted. </span>
+                  {r.message}
+                </p>
+              </div>
             ))}
             {d.clarifications.map((c) => (
-              <div key={c.code} data-testid="clarification" className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-700/25">
-                <p>
-                  {clarifyFor && <span className="mr-2 rounded-full bg-amber-800 px-2 py-0.5 font-mono text-xs font-bold text-white">#{clarifyFor.n}</span>}
-                  <span className="font-semibold">Clarification needed. </span>
+              <div key={c.code} data-testid="clarification" className="rounded-3xl bg-white px-6 py-5 ring-1 ring-inset ring-amber-300">
+                <p className="text-base text-stone-800">
+                  {clarifyFor && <span className="mr-2 rounded-full bg-indigo-600 px-2.5 py-0.5 font-mono text-xs font-bold text-white">#{clarifyFor.n}</span>}
+                  <span className="mr-2 inline-block rounded-full bg-amber-50 px-2.5 py-0.5 text-sm font-semibold text-amber-900">Clarification needed. </span>
                   {c.message}
                 </p>
                 {c.candidates && c.candidates.length > 0 && (
-                  <div role="group" aria-label="Which symbol did you mean?" className="mt-2 flex flex-wrap gap-2">
+                  <div role="group" aria-label="Which symbol did you mean?" className="mt-4 flex flex-wrap gap-3">
                     {c.candidates.map((cand) => (
                       <button
                         key={cand.symbol}
                         type="button"
                         onClick={() => last && submit(last.text, 'typed', cand.symbol, last.n)}
-                        className={`rounded-full bg-white px-3.5 py-1.5 text-sm font-semibold text-[#2d1838] ring-1 ring-inset ring-amber-700/30 hover:bg-amber-100 ${FOCUS_RING} focus-visible:ring-offset-amber-50`}
+                        className={`flex flex-col items-start rounded-2xl bg-stone-50 px-5 py-3 text-left ring-1 ring-inset ring-stone-200 transition hover:bg-indigo-50 hover:ring-indigo-300 ${FOCUS}`}
                       >
-                        {cand.symbol} <span className="font-normal text-stone-600">{cand.name}</span>
+                        <span className="text-lg font-bold text-stone-900">{cand.symbol}</span>
+                        <span className="text-sm text-stone-600">{cand.name}</span>
                       </button>
                     ))}
                   </div>
@@ -386,16 +434,9 @@ export default function VoiceFirstWorkspace({ userId, onSignOut }: WorkspaceProp
             ))}
           </div>
 
-          {d.drafts.length === 0 && d.clarifications.length === 0 && d.refusals.length === 0 && (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#e4d8c4] px-8 py-16 text-center">
-              <p className="text-lg font-semibold text-[#4a2453]">No tickets yet</p>
-              <p className="mt-2 max-w-sm text-sm text-stone-600">
-                Say one order, for example <q className="italic">Buy 100 shares of AAPL at 195.50</q>. Its ticket appears here, next to the words it came from, for you to read back and confirm.
-              </p>
-            </div>
-          )}
+          {d.drafts.length === 0 && d.clarifications.length === 0 && d.refusals.length === 0 && !d.isParsing && <EmptyTickets />}
 
-          <div className="space-y-4">
+          <div className="space-y-5">
             {d.drafts.map((draft) => {
               const { tag, heard } = tagFor(draft);
               return (

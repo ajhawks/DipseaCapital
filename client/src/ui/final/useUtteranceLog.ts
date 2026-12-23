@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Clarification, OrderDraft, Refusal } from '@silexx/shared';
 
 /**
- * Variant C's "what I said → what it made" log. Text only, in memory only: it is
+ * The "what I said → what it made" log. Text only, in memory only: it is
  * cleared on reload and never holds audio (INV-11). It watches the shared
  * useDrafts state: drafts that appear while an utterance is being parsed belong
  * to that utterance; drafts that were already on the server at load belong to none.

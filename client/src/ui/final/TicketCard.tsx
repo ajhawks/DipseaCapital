@@ -10,34 +10,23 @@ import type {
   TimeInForce,
 } from '@silexx/shared';
 import { fetchSilexxRequest } from '../../services/api.ts';
-// The readback sentence is shared so every variant restates an order in exactly the same words.
-import { orderSentence } from '../../components/DraftCard.tsx';
 import { WarningIcon } from '../../components/icons.tsx';
-import { badgeFor, money, ORDER_TYPE_LABEL, stepsFor, type Tone } from './lifecycle.ts';
+import { ACCENT_BAR, BADGE, badgeFor, money, ORDER_TYPE_LABEL, orderSentence, stepsFor } from './lifecycle.ts';
 import Stepper from './Stepper.tsx';
+
+/**
+ * One ticket on the right of the split screen (S3.8 final): a calm white card
+ * whose left edge matches its R-VERIFY badge, with the big readback sentence,
+ * the four-step lifecycle, and a "Heard" strip that quotes the words it came
+ * from. When selected, the card and those words are both marked in indigo.
+ */
 
 // ── styles ────────────────────────────────────────────────────────────────────
 
-const BADGE: Record<Tone, string> = {
-  red: 'bg-red-50 text-red-800 ring-red-200',
-  amber: 'bg-amber-50 text-amber-900 ring-amber-200',
-  blue: 'bg-indigo-50 text-indigo-800 ring-indigo-200',
-  green: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
-  neutral: 'bg-stone-100 text-stone-700 ring-stone-200',
-};
-
-const ACCENT_BAR: Record<Tone, string> = {
-  red: 'bg-red-500',
-  amber: 'bg-amber-400',
-  blue: 'bg-indigo-500',
-  green: 'bg-emerald-500',
-  neutral: 'bg-stone-300',
-};
-
 const BTN =
   'inline-flex items-center justify-center rounded-full px-5 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500 disabled:shadow-none disabled:ring-0';
-export const PRIMARY_B = `${BTN} bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 focus-visible:ring-indigo-500`;
-export const SECONDARY_B = `${BTN} bg-white text-stone-700 ring-1 ring-inset ring-stone-300 hover:bg-stone-50 focus-visible:ring-indigo-500`;
+const PRIMARY = `${BTN} bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 focus-visible:ring-indigo-500`;
+const SECONDARY = `${BTN} bg-white text-stone-700 ring-1 ring-inset ring-stone-300 hover:bg-stone-50 focus-visible:ring-indigo-500`;
 const QUIET = `${BTN} text-stone-600 hover:bg-stone-100 hover:text-stone-900 focus-visible:ring-indigo-500`;
 const INPUT =
   'mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-base text-stone-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40';
@@ -81,8 +70,8 @@ function EditForm({ draft, onSave, onClose }: { draft: OrderDraft; onSave: (c: E
   );
 
   return (
-    <form onSubmit={submit} aria-label="Edit draft" className="rounded-2xl bg-stone-50 p-5 ring-1 ring-stone-200">
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+    <form onSubmit={submit} aria-label="Edit draft" className="rounded-2xl bg-white p-5 ring-1 ring-stone-200">
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {field('Side', <select className={INPUT} value={side} onChange={(e) => setSide(e.target.value as OrderSide)}><option>BUY</option><option>SELL</option></select>)}
         {field('Quantity', <input className={INPUT} inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />)}
         {field('Symbol', <input className={INPUT} value={symbol} onChange={(e) => setSymbol(e.target.value)} />)}
@@ -107,8 +96,8 @@ function EditForm({ draft, onSave, onClose }: { draft: OrderDraft; onSave: (c: E
       </div>
       <p className="mt-4 text-sm text-stone-600">Saving creates a new version. You will review and confirm it again.</p>
       <div className="mt-4 flex gap-2">
-        <button type="submit" className={PRIMARY_B}>Save changes</button>
-        <button type="button" className={SECONDARY_B} onClick={onClose}>Discard</button>
+        <button type="submit" className={PRIMARY}>Save changes</button>
+        <button type="button" className={SECONDARY} onClick={onClose}>Discard</button>
       </div>
     </form>
   );
@@ -134,7 +123,7 @@ function DryRunRequest({ draft }: { draft: OrderDraft }) {
   }, [draft.id, draft.version]);
 
   return (
-    <section aria-label="Silexx dry run request" data-testid="dry-run-request" className="rounded-2xl border-2 border-dashed border-stone-300 bg-stone-50 p-5">
+    <section aria-label="Silexx dry run request" data-testid="dry-run-request" className="rounded-2xl border-2 border-dashed border-stone-300 bg-white p-5">
       <div className="flex items-center gap-2">
         <span className="rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-stone-700">Preview</span>
         <h4 className="text-sm font-semibold text-stone-800">Dry run: request that would be sent (not sent)</h4>
@@ -142,7 +131,7 @@ function DryRunRequest({ draft }: { draft: OrderDraft }) {
       {failed && <p className="mt-2 text-sm text-red-800">Could not build the request preview.</p>}
       {preview?.refusal && <p className="mt-2 text-sm font-medium text-red-800">The adapter would refuse this draft: {preview.refusal}</p>}
       {preview?.body && (
-        <pre className="mt-3 max-h-80 overflow-auto rounded-xl bg-white p-4 font-mono text-xs leading-relaxed text-stone-800 ring-1 ring-stone-200">
+        <pre className="mt-3 max-h-80 overflow-auto rounded-xl bg-stone-50 p-4 font-mono text-xs leading-relaxed text-stone-800 ring-1 ring-stone-200">
           {`${preview.method ?? 'POST'} ${preview.url ?? ''}\n${JSON.stringify(preview.body, null, 2)}`}
         </pre>
       )}
@@ -153,10 +142,16 @@ function DryRunRequest({ draft }: { draft: OrderDraft }) {
   );
 }
 
-// ── card ──────────────────────────────────────────────────────────────────────
+// ── ticket ────────────────────────────────────────────────────────────────────
 
-export interface DraftCardProps {
+export interface TicketCardProps {
   draft: OrderDraft;
+  /** Short tag shared with the utterance in the left pane, e.g. "#2". */
+  tag: string | null;
+  /** The words this ticket came from, or null if they are not in this session's log. */
+  heard: string | null;
+  selected: boolean;
+  onSelect: () => void;
   busy: boolean;
   error: string | undefined;
   availability: HandoffAvailability | null;
@@ -168,16 +163,16 @@ export interface DraftCardProps {
   onReconcile: (result?: ManualCheckResult) => void;
 }
 
-function Fact({ k, v, wide }: { k: string; v: string; wide?: boolean }) {
+function Fact({ k, v }: { k: string; v: string }) {
   return (
-    <div className={wide ? 'col-span-2' : undefined}>
+    <div>
       <dt className="text-xs font-medium text-stone-500">{k}</dt>
       <dd className="mt-0.5 text-base font-semibold tabular-nums text-stone-900">{v}</dd>
     </div>
   );
 }
 
-export default function DraftCard(p: DraftCardProps) {
+export default function TicketCard(p: TicketCardProps) {
   const { draft: d } = p;
   const [editing, setEditing] = useState(false);
   const badge = badgeFor(d, p.availability);
@@ -188,23 +183,54 @@ export default function DraftCard(p: DraftCardProps) {
   const canEdit = d.state !== 'cancelled' && EDITABLE_HANDOFF.has(d.handoff.state);
   const canConfirm = d.state === 'awaiting_confirmation' && errors.length === 0 && unacked.length === 0;
   const h = d.handoff.state;
-  const titleId = `b-draft-${d.id}-title`;
+  const titleId = `ticket-${d.id}-title`;
   const severe = h === 'mismatch' || h === 'safety_violation' || h === 'failed_known';
 
   return (
     <article
+      id={`ticket-${d.id}`}
       aria-labelledby={titleId}
       data-testid="draft-card"
-      className="relative overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgb(28_25_23/0.05),0_12px_32px_-12px_rgb(28_25_23/0.12)] ring-1 ring-stone-200/80 animate-fade-up motion-reduce:animate-none"
+      // Clicking or tabbing into a ticket selects it, which highlights the words it came from.
+      onClick={p.onSelect}
+      onFocusCapture={p.onSelect}
+      className={[
+        'relative scroll-mt-4 overflow-hidden rounded-3xl bg-white transition animate-fade-up motion-reduce:animate-none',
+        p.selected
+          ? 'shadow-[0_1px_2px_rgb(28_25_23/0.05),0_16px_40px_-16px_rgb(79_70_229/0.35)] ring-2 ring-indigo-500'
+          : 'shadow-[0_1px_2px_rgb(28_25_23/0.05),0_12px_32px_-12px_rgb(28_25_23/0.12)] ring-1 ring-stone-200/80',
+      ].join(' ')}
     >
+      {/* Left edge: the same colour as the R-VERIFY badge. */}
       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1.5 ${ACCENT_BAR[badge.tone]}`} />
 
-      <div className="px-8 pb-6 pt-7">
-        {/* Top row: who/what at a glance, and the R-VERIFY state. */}
+      {/* "Heard" strip: the words this ticket was made from, tinted when it is the selected pair. */}
+      <div className={`flex items-start gap-3 border-b px-8 py-3 text-sm ${p.selected ? 'border-indigo-100 bg-indigo-50' : 'border-stone-100 bg-stone-50/70'}`}>
+        {p.tag && (
+          <span
+            className={`mt-px shrink-0 rounded-full px-2.5 py-0.5 font-mono text-xs font-bold ${p.selected ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-700 ring-1 ring-inset ring-indigo-200'}`}
+          >
+            {p.tag}
+          </span>
+        )}
+        <p className="min-w-0 text-stone-600">
+          {p.heard !== null ? (
+            <>
+              <span className="font-medium text-stone-500">Heard </span>
+              <q className="italic text-stone-900">{p.heard}</q>
+            </>
+          ) : (
+            <span className="font-medium text-stone-500">From an earlier session (words not kept)</span>
+          )}
+        </p>
+      </div>
+
+      <div className="px-8 pb-6 pt-6">
+        {/* Top row: what at a glance, and the R-VERIFY state. */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold tracking-wide ${d.side === 'BUY' ? 'bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-200' : 'bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200'}`}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold tracking-wide ring-1 ring-inset ${d.side === 'BUY' ? 'bg-sky-50 text-sky-800 ring-sky-200' : 'bg-rose-50 text-rose-800 ring-rose-200'}`}
             >
               {d.side}
             </span>
@@ -228,14 +254,14 @@ export default function DraftCard(p: DraftCardProps) {
         </div>
       </div>
 
-      <div className="space-y-5 border-t border-stone-100 bg-stone-50/40 px-8 py-6">
+      <div className="space-y-5 border-t border-stone-100 bg-stone-50/60 px-8 py-6">
         {/* Status changes are announced to screen readers. */}
         <div aria-live="polite" className="space-y-3 empty:hidden">
           {d.handoff.message && (
             <p
               role={h === 'mismatch' || h === 'safety_violation' ? 'alert' : undefined}
               className={[
-                'flex gap-3 rounded-2xl px-4 py-3 text-base leading-relaxed ring-1 ring-inset',
+                'rounded-2xl px-4 py-3 text-base leading-relaxed ring-1 ring-inset',
                 h === 'populated_verified'
                   ? 'bg-emerald-50 text-emerald-900 ring-emerald-200'
                   : severe
@@ -243,10 +269,8 @@ export default function DraftCard(p: DraftCardProps) {
                     : 'bg-amber-50 text-amber-950 ring-amber-200',
               ].join(' ')}
             >
-              <span>
-                {d.handoff.message}
-                {d.handoff.silexxTicketId && <span className="ml-1 font-mono text-sm">(ticket {d.handoff.silexxTicketId})</span>}
-              </span>
+              {d.handoff.message}
+              {d.handoff.silexxTicketId && <span className="ml-1 font-mono text-sm">(ticket {d.handoff.silexxTicketId})</span>}
             </p>
           )}
           {d.state === 'confirmed' && h === 'none' && p.availability?.enabled === false && (
@@ -260,7 +284,7 @@ export default function DraftCard(p: DraftCardProps) {
         </div>
 
         {!editing && (
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 xl:grid-cols-4">
             <Fact k="Side" v={d.side} />
             <Fact k="Quantity" v={d.quantity.toLocaleString()} />
             <Fact k="Symbol" v={d.symbol} />
@@ -307,7 +331,7 @@ export default function DraftCard(p: DraftCardProps) {
                 >
                   <input
                     type="checkbox"
-                    className="mt-1 h-4 w-4 rounded border-stone-400 text-indigo-600 focus:ring-2 focus:ring-indigo-500"
+                    className="mt-1 h-4 w-4 accent-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
                     checked={acked}
                     disabled={acked || p.busy || d.state !== 'awaiting_confirmation'}
                     onChange={() => p.onAcknowledge([w.code])}
@@ -327,17 +351,17 @@ export default function DraftCard(p: DraftCardProps) {
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               {h === 'uncertain' && (
-                <button type="button" className={SECONDARY_B} disabled={p.busy} onClick={() => p.onReconcile()}>
+                <button type="button" className={SECONDARY} disabled={p.busy} onClick={() => p.onReconcile()}>
                   Look it up in Silexx
                 </button>
               )}
-              <button type="button" className={SECONDARY_B} disabled={p.busy} onClick={() => p.onReconcile('present_correct')}>
+              <button type="button" className={SECONDARY} disabled={p.busy} onClick={() => p.onReconcile('present_correct')}>
                 Checked: present and correct
               </button>
-              <button type="button" className={SECONDARY_B} disabled={p.busy} onClick={() => p.onReconcile('absent')}>
+              <button type="button" className={SECONDARY} disabled={p.busy} onClick={() => p.onReconcile('absent')}>
                 Checked: not in Silexx
               </button>
-              <button type="button" className={SECONDARY_B} disabled={p.busy} onClick={() => p.onReconcile('wrong')}>
+              <button type="button" className={SECONDARY} disabled={p.busy} onClick={() => p.onReconcile('wrong')}>
                 Checked: ticket is wrong
               </button>
             </div>
@@ -347,7 +371,7 @@ export default function DraftCard(p: DraftCardProps) {
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap gap-2">
             {canEdit && !editing && (
-              <button type="button" className={SECONDARY_B} disabled={p.busy} onClick={() => setEditing(true)}>
+              <button type="button" className={SECONDARY} disabled={p.busy} onClick={() => setEditing(true)}>
                 Edit
               </button>
             )}
@@ -361,17 +385,17 @@ export default function DraftCard(p: DraftCardProps) {
           <div className="flex flex-wrap gap-2">
             {/* In the tab order, never auto-focused, and never triggered by Enter in a text field. */}
             {(d.state === 'awaiting_confirmation' || d.state === 'draft') && (
-              <button type="button" className={PRIMARY_B} disabled={!canConfirm || p.busy || editing} onClick={p.onConfirm}>
+              <button type="button" className={PRIMARY} disabled={!canConfirm || p.busy || editing} onClick={p.onConfirm}>
                 Confirm and send draft to Silexx
               </button>
             )}
             {d.state === 'confirmed' && h === 'failed_known' && (
-              <button type="button" className={PRIMARY_B} disabled={p.busy} onClick={p.onHandOff}>
+              <button type="button" className={PRIMARY} disabled={p.busy} onClick={p.onHandOff}>
                 Try handoff again
               </button>
             )}
             {d.state === 'confirmed' && h === 'none' && p.availability?.enabled !== false && (
-              <button type="button" className={PRIMARY_B} disabled={p.busy} onClick={p.onHandOff}>
+              <button type="button" className={PRIMARY} disabled={p.busy} onClick={p.onHandOff}>
                 Send draft to Silexx
               </button>
             )}

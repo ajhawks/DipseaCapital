@@ -16,15 +16,10 @@ export default defineConfig({
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env['CI'],
   },
-  // One project per UI variant (S3.8): the same tests must pass against every design.
-  projects: (['classic', 'a', 'b', 'c'] as const).map((variant) => ({
-    name: variant === 'classic' ? 'chromium' : `ui-${variant}`,
-    use: {
-      ...devices['Desktop Chrome'],
-      storageState: {
-        cookies: [],
-        origins: [{ origin: 'http://localhost:3000', localStorage: [{ name: 'ui-variant', value: variant }] }],
-      },
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
     },
-  })),
+  ],
 });
