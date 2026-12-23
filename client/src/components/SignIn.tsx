@@ -75,11 +75,11 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
   }
 
   return (
-    <div className="w-full max-w-md space-y-6 rounded-3xl bg-white p-10 shadow-[0_1px_2px_rgb(28_25_23/0.05),0_12px_32px_-12px_rgb(28_25_23/0.12)] ring-1 ring-stone-200/80">
+    <div className="w-full max-w-md space-y-6 rounded-3xl bg-white p-8 sm:p-10 shadow-[0_1px_2px_rgb(28_25_23/0.05),0_12px_32px_-12px_rgb(28_25_23/0.12)] ring-1 ring-stone-200/80">
       <div className="flex flex-col items-center text-center">
         <BrandMark size="lg" />
         <h1 className="mt-4 text-2xl font-semibold tracking-tight text-stone-900">Silexx Voice Order Entry</h1>
-        <p className="mt-3 flex items-center gap-2 rounded-full bg-indigo-50 px-3.5 py-1.5 text-sm text-indigo-950 ring-1 ring-inset ring-indigo-100">
+        <p className="mt-4 flex w-full items-center gap-2.5 rounded-2xl text-left bg-indigo-50 px-4 py-2.5 text-sm text-indigo-950 ring-1 ring-inset ring-indigo-100">
           <ShieldIcon className="h-4 w-4 shrink-0 text-indigo-600" />
           Drafts only. Orders are never submitted automatically.
         </p>
@@ -115,7 +115,7 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
         <div className="space-y-3 text-center">
           <h2 className="text-lg font-semibold text-stone-900">Set up your authenticator</h2>
           <p className="text-sm text-stone-600">
-            Signed in with Google as <span className="font-medium text-stone-900">{step.email}</span>. Scan this with Google Authenticator,
+            Signed in with Google as <span className="whitespace-nowrap font-medium text-stone-900">{step.email}</span>. Scan this with Google Authenticator,
             Microsoft Authenticator or a similar app, then enter the 6-digit code it shows.
           </p>
           <img src={step.qrDataUrl} alt="Authenticator setup QR code" className="mx-auto h-44 w-44 rounded-2xl bg-white p-2 ring-1 ring-stone-200" />
@@ -130,7 +130,7 @@ export default function SignIn({ notice, onSignedIn }: { notice: string | null; 
         <form onSubmit={submitCode} className="space-y-4" aria-label="Authenticator code">
           {step.kind === 'mfa' && (
             <p className="text-center text-sm text-stone-600">
-              Signed in with Google as <span className="font-medium text-stone-900">{step.email}</span>.
+              Signed in with Google as <span className="whitespace-nowrap font-medium text-stone-900">{step.email}</span>.
             </p>
           )}
           <div className="space-y-1.5">

@@ -271,9 +271,11 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // A newly made ticket becomes the selected pair.
+  // A newly made ticket becomes the selected pair and is scrolled into view (never focused).
   useEffect(() => {
-    if (newestDraftId) setSelectedId(newestDraftId);
+    if (!newestDraftId) return;
+    setSelectedId(newestDraftId);
+    document.getElementById(`ticket-${newestDraftId}`)?.scrollIntoView({ block: 'nearest' });
   }, [newestDraftId]);
 
   const byId = new Map(d.drafts.map((x) => [x.id, x]));

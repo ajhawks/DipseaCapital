@@ -6,6 +6,7 @@ import AppHeader, { FOCUS } from './AppHeader.tsx';
 const INPUT =
   'rounded-2xl bg-stone-50 px-4 py-2.5 text-base text-stone-900 ring-1 ring-inset ring-stone-200 placeholder:text-stone-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500';
 const BTN = `rounded-full px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+const ROW_BTN = `rounded-full px-3 py-1.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 const CARD = 'rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgb(28_25_23/0.05),0_12px_32px_-12px_rgb(28_25_23/0.12)] ring-1 ring-stone-200/80';
 
 /**
@@ -67,7 +68,7 @@ export default function AdminPage({ me, onBack }: { me: string; onBack: () => vo
           Back to orders
         </button>
       </AppHeader>
-      <main className="mx-auto max-w-4xl space-y-6 px-6 pb-24 pt-10">
+      <main className="mx-auto max-w-5xl space-y-6 px-6 pb-24 pt-10">
         <section className={CARD}>
           <label htmlFor="stepup" className="block text-base font-semibold text-stone-900">
             Authenticator code
@@ -122,19 +123,19 @@ export default function AdminPage({ me, onBack }: { me: string; onBack: () => vo
                     {u.disabled ? 'Disabled' : u.locked ? 'Locked' : u.enrolled ? 'Active' : 'Not set up yet'}
                   </td>
                   <td className="px-5 py-3 text-stone-500">{u.lastSignInAt ? new Date(u.lastSignInAt).toLocaleString() : '—'}</td>
-                  <td className="space-x-1 px-5 py-3 text-right">
+                  <td className="space-x-1 whitespace-nowrap px-5 py-3 text-right">
                     {u.locked && (
-                      <button type="button" disabled={busy || code.length < 6} className={`${BTN} text-stone-700 ring-1 ring-inset ring-stone-300 hover:bg-stone-50`}
+                      <button type="button" disabled={busy || code.length < 6} className={`${ROW_BTN} text-stone-700 ring-1 ring-inset ring-stone-300 hover:bg-stone-50`}
                         onClick={() => void run(`Unlocked ${u.email}.`, () => adminAction(u.email, 'unlock', code))}>Unlock</button>
                     )}
                     {u.enrolled && (
-                      <button type="button" disabled={busy || code.length < 6} className={`${BTN} text-stone-700 ring-1 ring-inset ring-stone-300 hover:bg-stone-50`}
+                      <button type="button" disabled={busy || code.length < 6} className={`${ROW_BTN} text-stone-700 ring-1 ring-inset ring-stone-300 hover:bg-stone-50`}
                         onClick={() => void run(`${u.email} will set up a new authenticator at next sign-in.`, () => adminAction(u.email, 'reset-mfa', code))}>
                         Reset authenticator
                       </button>
                     )}
                     {u.email !== me && (
-                      <button type="button" disabled={busy || code.length < 6} className={`${BTN} ${u.disabled ? 'text-stone-700' : 'text-red-700'} ring-1 ring-inset ring-stone-300 hover:bg-stone-50`}
+                      <button type="button" disabled={busy || code.length < 6} className={`${ROW_BTN} ${u.disabled ? 'text-stone-700' : 'text-red-700'} ring-1 ring-inset ring-stone-300 hover:bg-stone-50`}
                         onClick={() => void run(`${u.disabled ? 'Enabled' : 'Disabled'} ${u.email}.`, () => adminAction(u.email, 'disable', code, { disabled: !u.disabled }))}>
                         {u.disabled ? 'Enable' : 'Disable'}
                       </button>
