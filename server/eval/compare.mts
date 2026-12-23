@@ -85,8 +85,12 @@ for (const cat of cats) {
   const a = acc(rs);
   const delta = a && b ? Math.round((a.value - b.value) * 1000) / 10 : 0;
   const sign = delta > 0 ? '+' : '';
+  // Per-category McNemar on that category's flips (the plan's regression rule).
+  const fx = rs.filter((r) => r.pass && !beforeById.get(r.id)!.pass).length;
+  const br = rs.filter((r) => !r.pass && beforeById.get(r.id)!.pass).length;
+  const pc = mcnemarExact(fx, br);
   console.log(
-    `  ${cat.padEnd(17)} ${fmtRate(b, false)} → ${fmtRate(a, false)}  (${sign}${delta} pts, n=${rs.length})`,
+    `  ${cat.padEnd(17)} ${fmtRate(b, false)} → ${fmtRate(a, false)}  (${sign}${delta} pts, n=${rs.length}; +${fx}/-${br}, p=${pc.toPrecision(2)}${pc < 0.05 ? (br > fx ? ' REGRESSION' : ' improved') : ''})`,
   );
 }
 
