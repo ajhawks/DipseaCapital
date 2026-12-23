@@ -18,7 +18,8 @@ import {
   startHandoff,
   sweepInProgress,
 } from '../src/services/handoff/handoffService.js';
-import { setStore, Store } from '../src/services/store/store.js';
+import type { Store } from '../src/services/store/store.js';
+import { closeStores, freshStore } from './helpers/store.js';
 import { validateOrder } from '../src/services/validation/validate.js';
 
 // ── fixtures ──────────────────────────────────────────────────────────────────
@@ -27,9 +28,10 @@ const LIMIT_ORDER: OrderFields = { side: 'BUY', quantity: 100, symbol: 'AAPL', o
 
 let store: Store;
 
-beforeEach(() => {
-  store = new Store();
-  setStore(store);
+afterAll(closeStores);
+
+beforeEach(async () => {
+  store = await freshStore();
   setAdapter(null);
   delete process.env['SANITY_MAX_QUANTITY'];
   delete process.env['SANITY_MAX_NOTIONAL'];
@@ -106,8 +108,8 @@ describe('audit chain', () => {
 
   it('stays valid under concurrent appends (R-ATOMIC 7)', async () => {
     await Promise.all(Array.from({ length: 20 }, (_, i) => newDraft(`user-${i}`)));
-    expect(verifyChain(store.auditRows())).toMatchObject({ ok: true });
-    expect(store.auditRows().length).toBeGreaterThanOrEqual(20);
+    expect(verifyChain(await store.auditRows())).toMatchObject({ ok: true });
+    expect((await store.auditRows()).length).toBeGreaterThanOrEqual(20);
   });
 });
 
@@ -191,12 +193,12 @@ describe('draft lifecycle', () => {
 
   it('a failed audit insert leaves the draft unchanged (fail closed)', async () => {
     const d = await newDraft();
-    const auditBefore = store.auditRows().length;
+    const auditBefore = (await store.auditRows()).length;
     store.failNextAudit = true;
     await expect(confirmDraft('alice', d.id, d.version)).rejects.toThrow('audit append failed');
     const after = await getDraft('alice', d.id);
     expect(after).toEqual(d);
-    expect(store.auditRows().length).toBe(auditBefore);
+    expect((await store.auditRows()).length).toBe(auditBefore);
   });
 
   it('concurrent confirm + edit: exactly one wins', async () => {
@@ -280,7 +282,7 @@ describe('handoff', () => {
     await expectDraftError(startHandoff('bob', other.id, other.version), 'HANDOFF_DISABLED');
     // Drafts can still be created and reviewed while it's tripped.
     expect((await newDraft('carol')).state).toBe('awaiting_confirmation');
-    const events = store.auditRows().map((r) => r.event);
+    const events = (await store.auditRows()).map((r) => r.event);
     expect(events).toContain('SAFETY_VIOLATION');
     expect(events).toContain('KILL_SWITCH_TRIPPED');
     await resetKillSwitch('admin', 'investigated');
@@ -381,9 +383,9 @@ describe('handoff', () => {
     setAdapter(fakeAdapter(ACCEPTED));
     const c = await confirmed();
     await startHandoff('alice', c.id, c.version);
-    const events = store.auditRows().map((r) => r.event);
+    const events = (await store.auditRows()).map((r) => r.event);
     expect(events).toEqual(['DRAFT_CREATED', 'DRAFT_CONFIRMED', 'HANDOFF_ATTEMPT', 'HANDOFF_OUTCOME', 'HANDOFF_READ_BACK']);
-    expect(verifyChain(store.auditRows()).ok).toBe(true);
-    expect(JSON.stringify(store.auditRows())).not.toContain('buy 100 AAPL'); // no transcript text (D6)
+    expect(verifyChain(await store.auditRows()).ok).toBe(true);
+    expect(JSON.stringify(await store.auditRows())).not.toContain('buy 100 AAPL'); // no transcript text (D6)
   });
 });

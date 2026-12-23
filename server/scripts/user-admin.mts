@@ -6,14 +6,20 @@
  *   npm run user -- reset-mfa <username>   # user re-enrolls an authenticator at next sign-in
  *   npm run user -- unlock <username>      # lift a lockout early
  *
- * Uses the same store as the server (DATA_PATH, default data/store.json). Every
- * change is written to the audit log as "admin-cli".
+ * Uses the same database as the server (DATABASE_URL) and is safe to run while
+ * the server is up. Every change is written to the audit log as "admin-cli".
  */
 import { createInterface } from 'node:readline';
 import { config } from 'dotenv';
 import { AuthError, createUser, resetMfa, unlockUser } from '../src/services/auth/authService.js';
+import { getStore, MemoryStore, prepareStore } from '../src/services/store/store.js';
 
 config({ path: new URL('../../.env', import.meta.url).pathname });
+if (getStore() instanceof MemoryStore) {
+  console.error('✗ DATABASE_URL is not set, so there is no database to change.');
+  process.exit(1);
+}
+await prepareStore();
 
 /** Read a line without echoing it to the terminal. */
 function askHidden(prompt: string): Promise<string> {
@@ -48,9 +54,11 @@ try {
     console.log(`✓ Unlocked "${username.toLowerCase()}".`);
   } else {
     console.log('Usage: npm run user -- <create|reset-mfa|unlock> <username>');
-    process.exit(1);
+    process.exitCode = 1;
   }
 } catch (err) {
   console.error(`✗ ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(1);
+  process.exitCode = 1;
+} finally {
+  await getStore().close();
 }

@@ -321,7 +321,7 @@ didn't create; (b) any edit after confirm requires re-confirm; (c) user A gets 4
 on user B's draft; (d) a failed audit insert leaves the draft unchanged;
 (e) concurrent confirm + edit → exactly one wins.
 
-**S1.7 ⬜ [Core, added Revision 3] PostgreSQL port.** After S1.5, S1.2. Replace the
+**S1.7 ✅ [Core, added Revision 3] PostgreSQL port.** After S1.5, S1.2. Replace the
 JSON-snapshot store with Postgres (Docker locally, Render Postgres hosted):
 versioned migrations; drafts, audit, users, backup codes and sessions in tables;
 every transition and its audit row in one transaction (R-ATOMIC); the app's DB role
@@ -329,6 +329,12 @@ may only INSERT/SELECT on the audit table; `audit:verify` reads Postgres.
 *Accept:* the whole server suite runs against Postgres; a forced failure mid-
 transaction leaves neither the state change nor the audit row; an UPDATE or DELETE
 on the audit table by the app role is refused.
+*As built:* append-only is enforced by database triggers (UPDATE/DELETE/TRUNCATE
+raise), because Render gives one owner role; a role split is a pilot hardening
+item. Transactions are serialized by one transaction-scoped advisory lock, so
+several instances and the admin CLI can write safely. Sessions are stored as
+SHA-256 of the id. The in-memory store remains for unit tests and is refused
+when `NODE_ENV=production`.
 
 **S1.3 ⬜ [Core] Validation service.** After S1.1.
 Required fields per order type and asset class. Blocking errors vs. warnings.
@@ -731,3 +737,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-10-26 | M1.5 | v2 dev 94.5%, heldout 94.3%; v1 results moved to `results/archive/` |
 | 2026-10-28 | S0.1 | Spec renamed to `DESIGN_DOC.md`; `setup.md`, `DESIGN.md`, `docs/ROADMAP.md`, `docs/PLAN.md` deleted |
 | 2026-12-22 | S4.1 (interim) | Password + TOTP MFA, server-side cookie sessions, lockout, login rate limit, origin check, security headers. Server jest 112/112 (22 new auth), Playwright 10/10, build + lint clean; live smoke through Vite proxy: 401 → enroll → session → 403 foreign origin → 401 after logout; `audit:verify` ok |
+| 2026-12-23 | S1.7 | Postgres store (pg 8.23.1, migration `001_init`). Server jest 112/112 in-memory and 112/112 + 7 Postgres-only on Postgres 16; mutation check: removing the advisory lock breaks the concurrent-chain test. Playwright 10/10, build + lint clean. Live: migrations applied on boot, sign-in → draft → restart → session and draft survive; `audit:verify` ok (9 rows); `DELETE FROM audit_log` refused |

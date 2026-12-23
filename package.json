@@ -15,7 +15,9 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,json}\" --ignore-path .gitignore",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm test --workspaces --if-present",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down"
   },
   "devDependencies": {
     "@playwright/test": "^1.46.0",

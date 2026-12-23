@@ -14,6 +14,18 @@ jobs:
     # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 can't install on.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: voe
+          POSTGRES_PASSWORD: voe_ci_only
+          POSTGRES_DB: voe_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U voe -d voe_test"
+          --health-interval 2s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v4
 
@@ -32,8 +44,13 @@ jobs:
       - name: Build (type check)
         run: npm run build
 
-      - name: Server unit tests
+      - name: Server unit tests (in-memory store)
         run: npm test --workspace=server
+
+      - name: Server tests against PostgreSQL
+        run: npm test --workspace=server
+        env:
+          TEST_DATABASE_URL: postgres://voe:voe_ci_only@localhost:5432/voe_test
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium

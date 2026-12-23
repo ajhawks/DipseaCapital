@@ -10,7 +10,7 @@ import type { HandoffState, OrderFields } from '@silexx/shared';
 import { confirmDraft, createDrafts } from '../src/services/drafts/draftService.js';
 import { HttpSilexxAdapter } from '../src/services/handoff/httpAdapter.js';
 import { setAdapter, startHandoff } from '../src/services/handoff/handoffService.js';
-import { setStore, Store } from '../src/services/store/store.js';
+import { closeStores, freshStore } from './helpers/store.js';
 
 const PORT = 4300 + Math.floor(Math.random() * 500);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -32,15 +32,16 @@ beforeAll(async () => {
   throw new Error('stub did not start');
 });
 
-afterAll(() => {
+afterAll(async () => {
   stub.kill();
+  await closeStores();
 });
 
 const ORDER: OrderFields = { side: 'SELL', quantity: 25, symbol: 'MSFT', orderType: 'STOP_LIMIT', stopPrice: 400, limitPrice: 399.5, assetClass: 'EQUITY' };
 const FULL = { idempotency: true, lookup: true, readBack: true };
 
 async function handoffIn(mode: string, caps = FULL): Promise<HandoffState> {
-  setStore(new Store());
+  await freshStore();
   await fetch(`${BASE}/__mode`, { method: 'POST', body: JSON.stringify({ mode }) });
   setAdapter(new HttpSilexxAdapter(BASE, 'stub-key', 500, caps));
   const [d] = await createDrafts('alice', [{ fields: ORDER, rawSymbol: 'MSFT' }]);
@@ -68,7 +69,7 @@ it.each(CASES)('stub mode %s → %s', async (mode, expected, caps) => {
 });
 
 it('connection refused before sending → failed_known (definitely not created)', async () => {
-  setStore(new Store());
+  await freshStore();
   // A port that was free a moment ago: nothing is listening, so the connection is refused.
   const probe = createServer();
   await new Promise<void>((r) => probe.listen(0, '127.0.0.1', () => r()));

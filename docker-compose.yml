@@ -1,0 +1,22 @@
+# Local development database (S1.7). Production uses Render Postgres.
+# Start: docker compose up -d db     Stop: docker compose down     Wipe: docker compose down -v
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: voe
+      # Local-only credential, bound to 127.0.0.1. Never reuse it anywhere else.
+      POSTGRES_PASSWORD: voe_local_dev
+      POSTGRES_DB: voe
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - voe-pg:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voe -d voe"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  voe-pg:

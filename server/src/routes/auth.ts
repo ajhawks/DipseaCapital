@@ -82,7 +82,7 @@ router.post('/logout', async (req, res, next) => {
   try {
     // Signing out works even with an expired session; it just clears the cookie.
     const sid = readCookie(req.headers.cookie, SESSION_COOKIE);
-    const session = useSession(sid, 'authenticated');
+    const session = await useSession(sid, 'authenticated');
     await logout(sid, session?.userId, req.ip);
     clearCookie(res, SESSION_COOKIE, '/api');
     res.json({ ok: true });

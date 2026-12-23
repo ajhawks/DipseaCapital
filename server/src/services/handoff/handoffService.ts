@@ -28,9 +28,9 @@ function adapter(): SilexxAdapter | undefined {
 
 export const idempotencyKeyOf = (d: OrderDraft): string => `${d.id}:${d.version}:${d.contentHash}`;
 
-function availability(tx: Tx): HandoffAvailability {
+async function availability(tx: Tx): Promise<HandoffAvailability> {
   if (process.env['HANDOFF_DISABLED'] === 'true') return { enabled: false, reason: 'Silexx handoff is disabled by an administrator.' };
-  const k = tx.getKillSwitch();
+  const k = await tx.getKillSwitch();
   if (k.tripped) return { enabled: false, reason: `Silexx handoff is disabled: ${k.reason ?? 'safety stop'}.` };
   if (!adapter()) return { enabled: false, reason: 'Silexx is not configured on this server.' };
   return { enabled: true };
@@ -108,23 +108,23 @@ function verdictFromSnapshot(confirmed: OrderFields, key: string, snap: TicketSn
   return { handoff: { ...base, state: 'populated_verified', verifiedBy: 'read_back', message: MESSAGES.populated_verified }, readBack };
 }
 
-function recordOutcome(tx: Tx, userId: string, d: StoredDraft, outcome: Outcome, event: 'HANDOFF_OUTCOME' | 'HANDOFF_RECONCILED'): StoredDraft {
+async function recordOutcome(tx: Tx, userId: string, d: StoredDraft, outcome: Outcome, event: 'HANDOFF_OUTCOME' | 'HANDOFF_RECONCILED'): Promise<StoredDraft> {
   const updated: StoredDraft = { ...d, handoff: outcome.handoff, updatedAt: tx.now() };
-  tx.putDraft(updated);
-  tx.audit({
+  await tx.putDraft(updated);
+  await tx.audit({
     userId,
     event,
     draftId: d.id,
     data: { version: d.version, state: outcome.handoff.state, idempotencyKey: outcome.handoff.idempotencyKey, silexxTicketId: outcome.handoff.silexxTicketId, message: outcome.handoff.message },
   });
   if (outcome.readBack) {
-    tx.audit({ userId, event: 'HANDOFF_READ_BACK', draftId: d.id, data: outcome.readBack });
+    await tx.audit({ userId, event: 'HANDOFF_READ_BACK', draftId: d.id, data: outcome.readBack });
   }
   if (outcome.safetyViolation) {
     const reason = `ticket ${outcome.handoff.silexxTicketId ?? '?'} for draft ${d.id} was not an unsubmitted draft`;
-    tx.audit({ userId, event: 'SAFETY_VIOLATION', draftId: d.id, data: { reason } });
-    tx.setKillSwitch({ tripped: true, reason, at: tx.now() });
-    tx.audit({ userId: 'system', event: 'KILL_SWITCH_TRIPPED', data: { reason } });
+    await tx.audit({ userId, event: 'SAFETY_VIOLATION', draftId: d.id, data: { reason } });
+    await tx.setKillSwitch({ tripped: true, reason, at: tx.now() });
+    await tx.audit({ userId: 'system', event: 'KILL_SWITCH_TRIPPED', data: { reason } });
   }
   return updated;
 }
@@ -133,11 +133,11 @@ export async function startHandoff(userId: string, id: string, version: number):
   const store = getStore();
 
   // Transaction 1: durable intent before any external call (R-ATOMIC 4).
-  const { draft, key, silexx } = await store.transaction((tx) => {
-    const d = tx.getDraft(id);
+  const { draft, key, silexx } = await store.transaction(async (tx) => {
+    const d = await tx.getDraft(id);
     if (!d || d.userId !== userId) throw new DraftError(404, 'NOT_FOUND', 'Draft not found.');
     if (d.version !== version) throw new DraftError(409, 'STALE_VERSION', 'This draft changed since you last saw it.', publicDraft(d));
-    const avail = availability(tx);
+    const avail = await availability(tx);
     const a = adapter();
     if (!avail.enabled || !a) throw new DraftError(503, 'HANDOFF_DISABLED', avail.reason ?? 'Handoff unavailable.', publicDraft(d));
     const c = d.confirmation;
@@ -153,8 +153,8 @@ export async function startHandoff(userId: string, id: string, version: number):
       handoff: { state: 'in_progress', idempotencyKey: k, message: MESSAGES.in_progress, updatedAt: tx.now() },
       updatedAt: tx.now(),
     };
-    tx.putDraft(inProgress);
-    tx.audit({ userId, event: 'HANDOFF_ATTEMPT', draftId: id, data: { version, idempotencyKey: k, fields: fieldsOf(d), retryAfterKnownFailure: d.handoff.state === 'failed_known' } });
+    await tx.putDraft(inProgress);
+    await tx.audit({ userId, event: 'HANDOFF_ATTEMPT', draftId: id, data: { version, idempotencyKey: k, fields: fieldsOf(d), retryAfterKnownFailure: d.handoff.state === 'failed_known' } });
     return { draft: inProgress, key: k, silexx: a };
   });
 
@@ -168,13 +168,13 @@ export async function startHandoff(userId: string, id: string, version: number):
   const outcome = await classify(silexx, fieldsOf(draft), key, result);
 
   // Transaction 2: record the outcome. If the sweep already moved it, keep its verdict and just audit.
-  return store.transaction((tx) => {
-    const d = tx.getDraft(id) as StoredDraft;
+  return store.transaction(async (tx) => {
+    const d = (await tx.getDraft(id)) as StoredDraft;
     if (d.handoff.state !== 'in_progress' || d.handoff.idempotencyKey !== key) {
-      tx.audit({ userId, event: 'HANDOFF_OUTCOME', draftId: id, data: { lateOutcome: outcome.handoff.state, keptState: d.handoff.state } });
+      await tx.audit({ userId, event: 'HANDOFF_OUTCOME', draftId: id, data: { lateOutcome: outcome.handoff.state, keptState: d.handoff.state } });
       return publicDraft(d);
     }
-    return publicDraft(recordOutcome(tx, userId, d, outcome, 'HANDOFF_OUTCOME'));
+    return publicDraft(await recordOutcome(tx, userId, d, outcome, 'HANDOFF_OUTCOME'));
   });
 }
 
@@ -185,8 +185,8 @@ export async function startHandoff(userId: string, id: string, version: number):
  */
 export async function reconcile(userId: string, id: string, manualResult?: ManualCheckResult): Promise<OrderDraft> {
   const store = getStore();
-  const d0 = await store.transaction((tx) => {
-    const d = tx.getDraft(id);
+  const d0 = await store.transaction(async (tx) => {
+    const d = await tx.getDraft(id);
     if (!d || d.userId !== userId) throw new DraftError(404, 'NOT_FOUND', 'Draft not found.');
     if (d.handoff.state !== 'uncertain' && d.handoff.state !== 'populated_unverified') {
       throw new DraftError(409, 'INVALID_STATE', 'Nothing to reconcile for this draft.', publicDraft(d));
@@ -220,8 +220,8 @@ export async function reconcile(userId: string, id: string, manualResult?: Manua
         : { handoff: { ...d0.handoff, state: 'populated_unverified', silexxTicketId: snap.ticketId, message: MESSAGES.populated_unverified, updatedAt: new Date().toISOString() } };
   }
 
-  return store.transaction((tx) => {
-    const d = tx.getDraft(id) as StoredDraft;
+  return store.transaction(async (tx) => {
+    const d = (await tx.getDraft(id)) as StoredDraft;
     if (d.handoff.idempotencyKey !== key || (d.handoff.state !== 'uncertain' && d.handoff.state !== 'populated_unverified')) {
       throw new DraftError(409, 'INVALID_STATE', 'This draft changed while reconciling.', publicDraft(d));
     }
@@ -229,29 +229,29 @@ export async function reconcile(userId: string, id: string, manualResult?: Manua
       // The ticket isn't there. The uncertain attempt voids the confirmation: review again.
       const { confirmation: _c, ...rest } = d;
       const reset: StoredDraft = { ...rest, state: 'awaiting_confirmation', acknowledgedWarnings: [], handoff: { state: 'none' }, updatedAt: tx.now() };
-      tx.putDraft(reset);
-      tx.audit({ userId, event: 'HANDOFF_RECONCILED', draftId: id, data: { result: 'absent', source: manualResult ? 'trader' : 'lookup', idempotencyKey: key } });
+      await tx.putDraft(reset);
+      await tx.audit({ userId, event: 'HANDOFF_RECONCILED', draftId: id, data: { result: 'absent', source: manualResult ? 'trader' : 'lookup', idempotencyKey: key } });
       return publicDraft(reset);
     }
-    return publicDraft(recordOutcome(tx, userId, d, outcome, 'HANDOFF_RECONCILED'));
+    return publicDraft(await recordOutcome(tx, userId, d, outcome, 'HANDOFF_RECONCILED'));
   });
 }
 
 /** On startup: anything left mid-handoff by a crash becomes `uncertain`. Never re-sent. */
 export async function sweepInProgress(): Promise<number> {
-  return getStore().transaction((tx) => {
-    const stuck = tx.listDrafts((d) => d.handoff.state === 'in_progress');
+  return getStore().transaction(async (tx) => {
+    const stuck = await tx.listDrafts({ handoffState: 'in_progress' });
     for (const d of stuck) {
-      tx.putDraft({ ...d, handoff: { ...d.handoff, state: 'uncertain', message: `The server restarted during handoff. ${MESSAGES.uncertain}`, updatedAt: tx.now() } });
-      tx.audit({ userId: 'system', event: 'HANDOFF_SWEPT_UNCERTAIN', draftId: d.id, data: { idempotencyKey: d.handoff.idempotencyKey } });
+      await tx.putDraft({ ...d, handoff: { ...d.handoff, state: 'uncertain', message: `The server restarted during handoff. ${MESSAGES.uncertain}`, updatedAt: tx.now() } });
+      await tx.audit({ userId: 'system', event: 'HANDOFF_SWEPT_UNCERTAIN', draftId: d.id, data: { idempotencyKey: d.handoff.idempotencyKey } });
     }
     return stuck.length;
   });
 }
 
 export async function resetKillSwitch(adminId: string, note: string): Promise<void> {
-  await getStore().transaction((tx) => {
-    tx.setKillSwitch({ tripped: false });
-    tx.audit({ userId: adminId, event: 'KILL_SWITCH_RESET', data: { note } });
+  await getStore().transaction(async (tx) => {
+    await tx.setKillSwitch({ tripped: false });
+    await tx.audit({ userId: adminId, event: 'KILL_SWITCH_RESET', data: { note } });
   });
 }
