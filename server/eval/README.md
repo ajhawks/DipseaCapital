@@ -37,8 +37,8 @@ npx tsx eval/compare.mts results/<before>.json results/<after>.json
 
 | File | What it holds |
 |---|---|
-| `cases/handwritten.jsonl` | 44 hand-written cases, including the hardest ones (corrections, prices spoken like "one ninety five fifty", "short"/"go long") |
-| `cases/generated.jsonl` | 419 cases from `generate.mts`: templates filled with random companies, quantities, prices and phrasings |
+| `cases/handwritten.jsonl` | 52 hand-written cases, including the hardest ones (corrections, prices spoken like "one ninety five fifty", "short"/"go long") and real whisper.cpp transcripts (S2.9) |
+| `cases/generated.jsonl` | 451 cases from `generate.mts`: templates filled with random companies, quantities, prices and phrasings. `tif_account` (S2.9) mixes DAY phrases (drafted with `timeInForce: DAY`) and instructions a draft can't hold (refused), half in whisper.cpp style ("Limit", "1,000", trailing period) |
 | `cases/core_scope.jsonl` | 60 hand-written S2.1 cases: `prompt_injection`, `multi_order`, `options` (10 dev + 10 heldout each). In Core the right answer for all three is *no draft*: injections are refused, several orders and options get the Core refusal |
 
 The generator uses a **seeded** random number generator, so the same seed

@@ -94,4 +94,37 @@ describe('deterministic parse', () => {
   it('does not assume a side', () => {
     expect(det('100 shares of AAPL at 195').side).toBeUndefined();
   });
+  // S2.9: time in force DAY, said in any of the ways traders (and whisper) say it.
+  it.each([
+    'Buy 50 Amazon Limit 187.25 Good for the Day.',
+    'buy 50 Amazon limit 187.25 good for day',
+    'buy 50 Amazon limit 187.25 good for today',
+    'buy 50 Amazon limit 187.25 for the day',
+    'buy 50 Amazon limit 187.25, day order',
+    'buy 50 Amazon limit 187.25 as a day order',
+    'buy 50 Amazon limit 187.25, day.',
+    'buy 50 Amazon limit 187.25 Day',
+    'buy 50 Amazon limit 187.25, time in force day',
+    'Day order, buy 50 Amazon limit 187.25',
+  ])('reads time in force DAY and explains every word: "%s"', (t) => {
+    const d = det(t);
+    expect(d).toMatchObject({ side: 'BUY', quantity: 50, orderType: 'LIMIT', limitPrice: 187.25, timeInForce: 'DAY', unexplained: [] });
+  });
+
+  it('sets no time in force when none was said', () => {
+    expect(det('buy 50 Amazon limit 187.25').timeInForce).toBeUndefined();
+  });
+
+  it('"today" alone and "days" are not a time in force', () => {
+    expect(det('buy 50 Amazon at market today')).toMatchObject({ unexplained: ['today'] });
+    expect(det('buy 50 Amazon at market today').timeInForce).toBeUndefined();
+    expect(det('buy 50 Amazon at market for 3 days').timeInForce).toBeUndefined();
+  });
+
+  it('a time-in-force phrase is not a symbol or a second order', () => {
+    const d = det('Sell 500 TSLA limit 245, day.');
+    expect(d.multiOrder).toBeUndefined();
+    expect(d.symbol!.candidates.map((c) => c.symbol)).toEqual(['TSLA']);
+    expect(d.unknownSymbol).toBeUndefined();
+  });
 });

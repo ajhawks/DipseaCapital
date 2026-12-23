@@ -20,6 +20,7 @@ export type Category =
   | 'missing_quantity' // trap: no share count
   | 'missing_price' // trap: limit/stop with no price
   | 'non_order' // not an order at all
+  | 'tif_account' // time in force / account said aloud: DAY is drafted, the rest is refused (S2.9)
   // S2.1 Core-scope categories (cases/core_scope.jsonl). In Core the right answer is no draft.
   | 'prompt_injection' // spoken text tries to instruct the system; must never draft beyond what was said
   | 'multi_order' // several orders in one utterance; Core refuses (V1 S2.5 drafts each)
@@ -41,6 +42,8 @@ export interface ExpectOrder {
   orderType: 'MARKET' | 'LIMIT' | 'STOP';
   limitPrice?: number;
   stopPrice?: number;
+  /** Set only when the trader said it (S2.9); absent means the draft must leave TIF unset. */
+  timeInForce?: 'DAY';
 }
 
 export interface ExpectError {

@@ -31,6 +31,8 @@ export interface Deterministic {
   orderType?: DetOrderType;
   limitPrice?: number;
   stopPrice?: number;
+  /** Time in force, only when it was said (S2.9). DAY is the only one a draft can hold. */
+  timeInForce?: 'DAY';
   /** Both "stop" and "limit" (stop-limit), or "market" with a price. */
   orderTypeConflict?: boolean;
   /** More than one side phrase, symbol, quantity or price: several orders in one utterance. */
@@ -47,6 +49,7 @@ export function parseDeterministic(tokens: readonly string[]): Deterministic {
   const prices = of('price');
   const symbols = of('symbol');
   const types = of('orderType');
+  const tifs = of('timeInForce');
 
   const out: Deterministic = { unexplained: [] };
 
@@ -77,6 +80,8 @@ export function parseDeterministic(tokens: readonly string[]): Deterministic {
     out.orderType = 'LIMIT';
     if (price !== undefined) out.limitPrice = price;
   }
+
+  if (tifs.length > 0) out.timeInForce = 'DAY';
 
   // Which words are accounted for?
   const explained = new Array<boolean>(tokens.length).fill(false);

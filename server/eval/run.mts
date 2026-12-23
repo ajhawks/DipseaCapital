@@ -63,7 +63,7 @@ const cases = allCases
 
 // ── grading ───────────────────────────────────────────────────────────────────
 
-const FIELDS = ['side', 'quantity', 'symbol', 'orderType', 'price'] as const;
+const FIELDS = ['side', 'quantity', 'symbol', 'orderType', 'price', 'timeInForce'] as const;
 type Field = (typeof FIELDS)[number];
 
 type Outcome = (
@@ -95,6 +95,8 @@ function gradeFields(exp: ExpectOrder, got: ParsedOrder): Record<Field, boolean>
     orderType: got.orderType === exp.orderType,
     // Price is right only if both limit and stop match (absent counts as a value).
     price: close(got.limitPrice, exp.limitPrice) && close(got.stopPrice, exp.stopPrice),
+    // S2.9: TIF only when it was said; a TIF nobody said is wrong too.
+    timeInForce: got.timeInForce === exp.timeInForce,
   };
 }
 
