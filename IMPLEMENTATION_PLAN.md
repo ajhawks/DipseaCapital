@@ -47,6 +47,17 @@ may run on the firm's own Oracle VM (ADR 001 amended; still never a hosted LLM
 API), D13 hostname `orders.dipseacapital.com`, D14 upgrade to Pay-As-You-Go with
 a $1 budget alert.
 
+**Revision 5 (2026-12-23, owner decision):** Oracle Always Free A1 VMs were
+"Out of capacity" in every availability domain tried, so the same stack goes on
+**Google Compute Engine** using the new-account $300 free-trial credit (~90 days),
+while Oracle stays the long-term free target (move over when an A1 slot opens).
+D3b becomes "GCE on trial credit now; Oracle Always Free when capacity allows;
+Render paid fallback". New decision D15. New task **S4.8** (GCE deployment):
+reuse `deploy/oracle/` unchanged in behaviour (the scripts are not Oracle-specific
+apart from harmless firewall steps); make the whisper image fast on x86-64 (AVX2)
+as well as arm64; `DEPLOY_TARGET` set from the env file; owner checklist
+`docs/gce-setup-checklist.md`. D12 (model on the firm's own VM) covers GCE too.
+
 ---
 
 ## 1. Assessment
@@ -145,6 +156,7 @@ Ordered by how much work they block. Code tasks that depend on them say so.
 | D11 | Is a sandbox pilot enough, or must the pilot use production Silexx (traders manually submitting real orders)? | Pilot scope, S4.6 | Start in the Silexx sandbox / UAT; move to production after a clean sandbox period |
 | **D12** | May the local LLM (Ollama `llama3.1:8b`) run on the firm's Oracle VM? ADR 001 says the model runs locally only | S4.7 | **Decided 2026-12-22 (owner): yes.** The model may run on a firm-controlled, self-hosted VM (Oracle Always Free); still never a hosted LLM API (ADR 001 amended). `ollama` is part of the default stack, internal network only, with `ALLOW_INTERNAL_LLM=ollama` set in the compose file. On 2 Ampere cores the model path is much slower than the Mac's 2–4 s; `LLM_TIMEOUT_MS` is raised on the VM and the latency is measured after the first deploy. The rule fast path is unaffected |
 | **D13** | Public hostname for the Oracle deploy | S4.7 go-live | **Decided 2026-12-22 (owner):** `orders.dipseacapital.com` (DNS A record → the VM's reserved public IP; the owner gets step-by-step DNS directions in `docs/deploy-oracle.md`) |
+| **D15** | Where to host while Oracle has no A1 capacity | S4.8 | **Decided 2026-12-23 (owner):** Google Compute Engine on the $300 free-trial credit: one `e2-standard-4` (4 vCPU, 16 GB, x86-64) Ubuntu 24.04 VM in a US region, 50 GB disk, static IP, same Docker Compose stack as S4.7. The trial does not bill when the credit or 90 days run out (resources stop unless the account is upgraded), so there is no surprise charge. Revisit before the trial ends: move to Oracle Always Free if a slot opened, or keep GCE at ~$100/month (or `e2-highmem-2` ~$65/month) |
 | **D14** | Upgrade the Oracle account to Pay-As-You-Go? | S4.7 | **Decided 2026-12-22 (owner): yes**, with a $1 budget alert. Always Free resources stay free on PAYG, and Oracle doesn't reclaim "idle" Always Free VMs on paid accounts |
 
 ---
@@ -650,6 +662,16 @@ job (build + smoke run), `docs/deploy-render.md`. Open: the owner creates the
 Blueprint and does the first hosted sign-in; check after first deploy that logged
 client IPs are real (one proxy hop assumed). Backups/restore drill, staging and
 D10 remain for the pilot.
+
+**S4.8 🔄 [Core, added Revision 5] GCE deployment (trial credit).** After S4.7,
+D15. Same stack and scripts as S4.7 on an x86-64 GCE VM. Changes: whisper image
+builds with AVX2/FMA/F16C on x86-64 (arm64 unchanged); compose takes
+`DEPLOY_TARGET` from the env file (`gce`); owner checklist
+`docs/gce-setup-checklist.md` (account + $300 credit, VM, firewall, static IP,
+SSH key whose username is `ubuntu`, DNS at IONOS, then the S4.7 part-2 steps).
+*Accept:* CI builds the whisper image on x86-64; `https://orders.dipseacapital.com`
+serves the app with a valid certificate; Google sign-in + authenticator work;
+a spoken order drafts; `llm-latency.sh` numbers recorded in §9.
 
 **S4.7 🔄 [Core, added Revision 4] Oracle Always Free deployment.** After S4.6,
 D3b. One Ubuntu 24.04 ARM64 (Ampere A1) VM, sized for 2 OCPU / 12 GB (the free
