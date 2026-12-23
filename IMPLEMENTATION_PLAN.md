@@ -488,7 +488,7 @@ three for the choice; after the choice only one remains.
 
 ### Phase 4: Identity, settings, operations
 
-**S4.1 ⬜ [Core] SSO.** After D4. OIDC login, server session cookie, fail closed.
+**S4.1 🔄 [Core] SSO.** After D4. OIDC login, server session cookie, fail closed.
 When a session expires, drafts are kept and confirm/handoff are disabled until re-login.
 *Groundwork:* JWT middleware gives per-request `userId`; replaced, not extended.
 *Interim (added 2026-12-22, superseded the same day by Revision 3):* password +
@@ -512,6 +512,9 @@ audit layers are kept; the password step is removed.
 - Sessions server-side in Postgres (S1.7), opaque httpOnly SameSite cookie, idle +
   absolute timeout, rotated after MFA. Tests and e2e use a mock OIDC provider; no
   sign-in bypass exists in any deployed build. No tokens or secrets are logged.
+*Status 2026-12-23:* built and tested against a mock OIDC provider (see §9).
+Open: first sign-in against real Google, which needs the owner's OAuth client
+(`GOOGLE_CLIENT_ID/SECRET`); then ✅.
 *Accept:* no session → 401 everywhere except health and the auth endpoints; a
 non-`dipseacapital.com` or non-allowlisted Google identity is refused; a Google
 login without TOTP gets no session; a backup code works once; step-up is enforced
@@ -749,3 +752,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-22 | S5.2a (built, locked) | `services/handoff/silexx/*` + docs-shaped stub `scripts/silexx-api-stub.ts`. Server jest 220/220 (108 new: mapping/config 41, guards 28, stub modes + R-VERIFY 20, contract 8, dry run 7, secrets 4), Playwright 11/11 (dry-run card), build + lint clean. Contract run: 12 stub modes × 4 order types, every CreateOrder route `STAGE`, no `MANUAL`/`parent_ord_id`, documented names/enums only; stub never holds a routed order. Guards refuse route ≠ STAGE, MANUAL, `parent_ord_id`, production host while locked, live without unlock, missing credentials. Dry run: spies on fetch/http/https/tls/net/dns see zero calls. No Silexx host contacted |
 | 2026-12-23 | S1.7 | Postgres store (pg 8.23.1, migration `001_init`). Server jest 112/112 in-memory and 112/112 + 7 Postgres-only on Postgres 16; mutation check: removing the advisory lock breaks the concurrent-chain test. Playwright 10/10, build + lint clean. Live: migrations applied on boot, sign-in → draft → restart → session and draft survive; `audit:verify` ok (9 rows); `DELETE FROM audit_log` refused |
 | 2026-12-23 | S1.7 + S5.2a merge | Silexx adapter on the async Postgres store; attempt record persisted (`002_handoff_attempts`). Server jest 221 + 7 skipped in-memory, 228/228 on Postgres; restart-persistence test fails when the saved record is hidden (mutation check). Playwright 11/11, build + lint clean |
+| 2026-12-23 | S4.1 (Google + TOTP) | openid-client 6.9.1; migration `003_google_signin`. auth.test 34 (mock OIDC: PKCE/state/nonce, 4 wrong-domain cases, allowlist, Google-account binding, single-use callback, replay, backup code once, lockout, step-up admin, reset/disable end sessions, no secrets in audit). Server jest 233 + 7 skipped in-memory (×3 runs), 240/240 on Postgres. Playwright 12/12 (Google flow, wrong-domain message, session expiry). Live through Vite proxy with mock provider: start → callback → enroll → 10 backup codes → drafts 200; Gmail → `wrong_domain`. Real Google not yet tried |

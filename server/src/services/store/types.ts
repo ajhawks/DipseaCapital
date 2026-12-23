@@ -1,22 +1,32 @@
 import type { DraftState, HandoffState, OrderDraft } from '@silexx/shared';
 import type { AuditData, AuditEvent, AuditRow } from '../audit/chain.js';
 
-/** A login account. Secrets never leave the server; see services/auth. */
+/**
+ * A sign-in account (S4.1, Revision 3). Identity comes from Google; there are no
+ * passwords. An admin adds the company email first; nobody can sign themselves up.
+ * Secrets never leave the server.
+ */
 export interface StoredUser {
-  /** Stable id used as the owner of drafts and in the audit log. */
+  /** The lowercase company email; also the owner id of drafts and the audit actor. */
   id: string;
-  username: string;
-  passwordHash: string;
+  email: string;
+  isAdmin: boolean;
+  /** Google's stable account id, bound at first sign-in so a reassigned email can't take over. */
+  googleSub?: string;
   /** Base32 TOTP secret once enrollment is confirmed. */
   totpSecret?: string;
   /** Secret shown during enrollment, until the first valid code confirms it. */
   pendingTotpSecret?: string;
   /** Last accepted TOTP time step, so a code can't be replayed. */
   totpLastStep?: number;
+  /** scrypt hashes of the unused one-time backup codes. */
+  backupCodeHashes?: string[];
   failedAttempts: number;
   lockedUntil?: string;
   disabled?: boolean;
   createdAt: string;
+  createdBy: string;
+  lastSignInAt?: string;
 }
 
 export interface KillSwitch {
@@ -97,6 +107,20 @@ export interface HandoffAttemptRepo {
   put(idempotencyKey: string, record: HandoffAttemptRecord): Promise<void>;
 }
 
+/** In-flight Google sign-in (state, nonce, PKCE verifier). Single use, short-lived. */
+export interface OAuthStateRecord {
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+  createdAt: number;
+}
+
+export interface OAuthStateRepo {
+  put(id: string, record: OAuthStateRecord): Promise<void>;
+  /** Read and delete in one step, so a state can never be used twice. */
+  take(id: string): Promise<OAuthStateRecord | undefined>;
+}
+
 export interface Store {
   /** Run `fn` atomically; transactions are serialized, so version checks and the audit chain can't race. */
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
@@ -104,6 +128,9 @@ export interface Store {
   auditRows(): Promise<AuditRow[]>;
   readonly sessions: SessionRepo;
   readonly handoffAttempts: HandoffAttemptRepo;
+  readonly oauthStates: OAuthStateRepo;
+  /** All users, for the admin page. */
+  listUsers(): Promise<StoredUser[]>;
   /** Test hook: throw from inside the next audit append to prove fail-closed behaviour. */
   failNextAudit: boolean;
   close(): Promise<void>;

@@ -29,7 +29,15 @@ export type AuditEvent =
   | 'AUTH_ACCOUNT_LOCKED'
   | 'AUTH_MFA_ENROLLED'
   | 'AUTH_LOGIN_SUCCEEDED'
-  | 'AUTH_LOGOUT';
+  | 'AUTH_LOGOUT'
+  | 'AUTH_GOOGLE_SIGNIN'
+  | 'AUTH_DOMAIN_REJECTED'
+  | 'AUTH_NOT_ALLOWLISTED'
+  | 'AUTH_BACKUP_CODE_USED'
+  | 'AUTH_MFA_RESET'
+  | 'AUTH_ACCOUNT_UNLOCKED'
+  | 'AUTH_USER_DISABLED'
+  | 'AUTH_USER_ENABLED';
 
 export type AuditData = Record<string, unknown>;
 

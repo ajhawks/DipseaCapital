@@ -4,7 +4,8 @@ import type {
   DraftResponse,
   EditableFields,
   HandoffAvailability,
-  LoginResponse,
+  AdminUser,
+  PendingSignIn,
   ManualCheckResult,
   OrderDraft,
   ParseRequest,
@@ -54,14 +55,26 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return res.json() as Promise<T>;
 }
 
-export const login = (username: string, password: string) =>
-  request<LoginResponse>('POST', '/api/auth/login', { username, password });
+/** Google sign-in is a full-page redirect, not a fetch: Google's page must be top-level. */
+export const GOOGLE_SIGN_IN_URL = '/api/auth/google/start';
+
+/** After Google: what the authenticator step needs (code prompt, or a QR to enroll). */
+export const fetchPendingSignIn = () => request<PendingSignIn>('GET', '/api/auth/pending');
 
 export const submitMfaCode = (code: string) => request<SessionResponse>('POST', '/api/auth/mfa', { code });
 
 export const fetchSession = () => request<SessionResponse>('GET', '/api/auth/session');
 
 export const logout = () => request<{ ok: true }>('POST', '/api/auth/logout');
+
+// ── Admin (every change carries a fresh authenticator code) ──────────────────
+export const fetchUsers = () => request<{ users: AdminUser[] }>('GET', '/api/admin/users');
+export const addUser = (email: string, isAdmin: boolean, code: string) =>
+  request<{ users: AdminUser[] }>('POST', '/api/admin/users', { email, isAdmin, code });
+export const adminAction = (email: string, action: 'reset-mfa' | 'unlock' | 'disable', code: string, extra: Record<string, unknown> = {}) =>
+  request<{ users: AdminUser[] }>('POST', `/api/admin/users/${encodeURIComponent(email)}/${action}`, { code, ...extra });
+export const resetKillSwitch = (note: string, code: string) =>
+  request<{ ok: true }>('POST', '/api/admin/kill-switch/reset', { note, code });
 
 export function fetchParse(transcript: string, symbolOverride?: string): Promise<ParseResponse> {
   const body: ParseRequest = symbolOverride ? { transcript, symbolOverride } : { transcript };

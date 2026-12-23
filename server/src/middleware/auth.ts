@@ -4,13 +4,19 @@ import { sessionLimits, useSession } from '../services/auth/sessions.js';
 
 /**
  * Session cookies. `sid` is the signed-in session; `sid_pending` lives only
- * between the password step and the authenticator step. Both are httpOnly
+ * between Google sign-in and the authenticator step. Both are httpOnly
  * (unreadable by page scripts) and SameSite=Strict (never sent on requests
  * started by another site).
  */
 
 export const SESSION_COOKIE = 'sid';
 export const PENDING_COOKIE = 'sid_pending';
+/**
+ * Ties Google's redirect back to the browser that started sign-in. SameSite=Lax,
+ * because the callback arrives as a top-level navigation from Google, and Strict
+ * cookies are not sent on those. It holds only an opaque, single-use id.
+ */
+export const OAUTH_COOKIE = 'oauth_tx';
 
 export function readCookie(header: string | undefined, name: string): string | undefined {
   if (!header) return undefined;
@@ -24,10 +30,17 @@ export function readCookie(header: string | undefined, name: string): string | u
 // Secure by default; COOKIE_SECURE=false only for plain-http setups other than localhost.
 const secure = () => process.env['COOKIE_SECURE'] !== 'false';
 
-export function setCookie(res: Response, name: string, value: string, maxAgeMs: number, path: string): void {
+export function setCookie(
+  res: Response,
+  name: string,
+  value: string,
+  maxAgeMs: number,
+  path: string,
+  sameSite: 'Strict' | 'Lax' = 'Strict',
+): void {
   res.append(
     'Set-Cookie',
-    `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${Math.floor(maxAgeMs / 1000)}; HttpOnly; SameSite=Strict${secure() ? '; Secure' : ''}`,
+    `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${Math.floor(maxAgeMs / 1000)}; HttpOnly; SameSite=${sameSite}${secure() ? '; Secure' : ''}`,
   );
 }
 

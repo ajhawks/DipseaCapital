@@ -79,6 +79,18 @@ export const MIGRATIONS: readonly { id: string; sql: string }[] = [
       );
     `,
   },
+  {
+    id: '003_google_signin',
+    sql: `
+      -- Revision 3: Google sign-in replaces passwords. Password-era accounts (dev/test only) can't sign in; remove them.
+      DELETE FROM users WHERE NOT (doc ? 'email');
+      CREATE TABLE oauth_states (
+        id_hash    text PRIMARY KEY,
+        doc        jsonb NOT NULL,
+        created_at bigint NOT NULL
+      );
+    `,
+  },
 ];
 
 /** Arbitrary constant: serializes migration runs across instances starting at once. */
