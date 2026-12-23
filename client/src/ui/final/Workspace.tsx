@@ -93,12 +93,12 @@ function TypedEntry({ disabled, onSubmit }: { disabled: boolean; onSubmit: (text
 
 // ── the "what you said" log ───────────────────────────────────────────────────
 
-function outcomeLine(u: Utterance, byId: Map<string, OrderDraft>, availability: HandoffAvailability | null) {
+function outcomeLine(u: Utterance, byId: Map<string, OrderDraft>, availability: HandoffAvailability | null, current: boolean) {
   switch (u.status) {
     case 'interpreting':
       return <span className="text-stone-500">Interpreting…</span>;
     case 'clarify':
-      return <span className="font-semibold text-amber-900">Needs a choice: see the right</span>;
+      return <span className="font-semibold text-amber-900">{current ? 'Needs a choice: see the right' : 'Needs a choice: press Try again'}</span>;
     case 'refused':
       return <span className="font-semibold text-red-800">No ticket: refused</span>;
     case 'error':
@@ -128,13 +128,22 @@ function UtteranceLog({
   byId,
   availability,
   selectedN,
+  currentN,
+  busy,
   onPick,
+  onRetry,
+  onRemove,
 }: {
   log: Utterance[];
   byId: Map<string, OrderDraft>;
   availability: HandoffAvailability | null;
   selectedN: number | null;
+  /** The entry whose question or refusal is currently shown on the right. */
+  currentN: number | null;
+  busy: boolean;
   onPick: (u: Utterance) => void;
+  onRetry: (u: Utterance) => void;
+  onRemove: (u: Utterance) => void;
 }) {
   if (log.length === 0) {
     return (
@@ -165,7 +174,7 @@ function UtteranceLog({
               <mark className={`rounded px-0.5 italic text-stone-900 ${selected ? 'bg-indigo-100' : 'bg-transparent'}`}>&ldquo;{u.text}&rdquo;</mark>
               {u.chosenSymbol && <span className="ml-1 text-xs font-semibold not-italic text-indigo-700">(you chose {u.chosenSymbol})</span>}
             </span>
-            <span className="mt-2 block text-xs">{outcomeLine(u, byId, availability)}</span>
+            <span className="mt-2 block text-xs">{outcomeLine(u, byId, availability, u.n === currentN)}</span>
           </>
         );
         const shell = [
@@ -191,7 +200,32 @@ function UtteranceLog({
                 )}
               </button>
             ) : (
-              <div className={shell}>{body}</div>
+              <div className={shell}>
+                {body}
+                {/* No ticket on the right for this one: offer to ask again or remove it. */}
+                {u.status !== 'interpreting' && (
+                  <span className="mt-2.5 flex gap-2">
+                    {u.status !== 'drafted' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onRetry(u)}
+                        className={`rounded-full bg-white px-3 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200 transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+                      >
+                        Try again
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Remove #${u.n} from the list`}
+                      onClick={() => onRemove(u)}
+                      className={`rounded-full bg-white px-3 py-1 text-xs font-semibold text-stone-600 ring-1 ring-inset ring-stone-300 transition hover:bg-stone-100 ${FOCUS}`}
+                    >
+                      Remove
+                    </button>
+                  </span>
+                )}
+              </div>
             )}
           </li>
         );
@@ -236,7 +270,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
     onFinal: (text) => submitRef.current(text, 'voice'),
   });
   const d = useDrafts();
-  const { log, begin, newestDraftId } = useUtteranceLog(d);
+  const { log, begin, remove, clear, newestDraftId } = useUtteranceLog(d);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The last utterance, so a symbol choice re-parses those same words with an override.
   const [last, setLast] = useState<{ text: string; n: number } | null>(null);
@@ -294,6 +328,29 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
     if (!id) return;
     setSelectedId(id);
     document.getElementById(`ticket-${id}`)?.scrollIntoView({ block: 'nearest' });
+  };
+
+  // The entry whose question/refusal is on the right right now (none once dismissed).
+  const currentN = clarifyFor && (d.clarifications.length > 0 || d.refusals.length > 0 || d.error) ? clarifyFor.n : null;
+
+  /** Ask again with the same words: its question or refusal comes back on the right. */
+  const retry = (u: Utterance) => submit(u.text, u.source, undefined, u.n);
+
+  const removeEntry = (u: Utterance) => {
+    if (u.n === currentN) d.dismissPrompts();
+    remove(u.n);
+  };
+
+  // Drafts that can be cancelled from here (one being handed off right now cannot).
+  const clearable = d.drafts.filter((x) => x.handoff.state !== 'in_progress');
+  const clearAll = async () => {
+    const n = clearable.length;
+    const what = n > 0 ? `Cancel ${n} open ${n === 1 ? 'draft' : 'drafts'} and clear the list?` : 'Clear the list?';
+    if (!window.confirm(`${what} Nothing is sent to Silexx.`)) return;
+    for (const draft of clearable) await d.cancel(draft);
+    d.dismissPrompts();
+    clear();
+    setSelectedId(null);
   };
 
   const tagFor = (draft: OrderDraft): string | null => {
@@ -383,7 +440,17 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
             <h2 className="mb-2 text-sm font-semibold text-stone-500">Tickets</h2>
             {/* Stacked (below lg) the history scrolls in its own box, so it never pushes the tickets far down. */}
             <div className="max-lg:max-h-64 max-lg:overflow-y-auto max-lg:rounded-2xl max-lg:p-0.5">
-              <UtteranceLog log={log} byId={byId} availability={d.availability} selectedN={selectedN} onPick={pick} />
+              <UtteranceLog
+                log={log}
+                byId={byId}
+                availability={d.availability}
+                selectedN={selectedN}
+                currentN={currentN}
+                busy={d.isParsing || isTranscribing}
+                onPick={pick}
+                onRetry={retry}
+                onRemove={removeEntry}
+              />
             </div>
           </div>
           <p className="mt-auto text-xs text-stone-500">Audio is never saved: it is turned into words on the firm’s own server and discarded. Only the words are kept, on this screen, until you reload.</p>
@@ -395,11 +462,23 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
             <h2 className="text-lg font-semibold text-stone-900">
               Tickets
             </h2>
-            {d.drafts.length > 0 && (
-              <span className="text-sm text-stone-500">
-                {d.drafts.length} open {d.drafts.length === 1 ? 'draft' : 'drafts'}
-              </span>
-            )}
+            <span className="flex items-center gap-3">
+              {d.drafts.length > 0 && (
+                <span className="text-sm text-stone-500">
+                  {d.drafts.length} open {d.drafts.length === 1 ? 'draft' : 'drafts'}
+                </span>
+              )}
+              {(log.length > 0 || d.drafts.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => void clearAll()}
+                  disabled={d.isParsing || d.busyId !== null}
+                  className={`rounded-full bg-white px-3.5 py-1.5 text-sm font-semibold text-stone-700 ring-1 ring-inset ring-stone-300 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+                >
+                  Clear all
+                </button>
+              )}
+            </span>
           </div>
 
           <div ref={noticesRef} aria-live="polite" className="flex scroll-my-3 flex-col gap-3 empty:hidden">

@@ -240,6 +240,65 @@ test('clarification: ambiguous symbol → trader picks → drafted with that sym
   await expect(page.getByTestId('draft-card')).toContainText('GOOGL');
 });
 
+test('an earlier question is not stranded: Try again brings it back, Remove clears the entry', async ({ page }) => {
+  const ambiguous = {
+    drafts: [],
+    refusals: [],
+    clarifications: [{ code: 'AMBIGUOUS_SYMBOL', message: '"Alphabet" matches more than one ticker.', candidates: [{ symbol: 'GOOGL', name: 'Class A' }, { symbol: 'GOOG', name: 'Class C' }] }],
+  };
+  await mockApi(page);
+  await page.route('**/api/parse', async (route) => {
+    const body = route.request().postDataJSON() as { transcript?: string; symbolOverride?: string };
+    return String(body.transcript ?? '').includes('Alphabet') && !body.symbolOverride ? route.fulfill({ json: ambiguous }) : route.fallback();
+  });
+  await page.goto('/');
+  const log = page.getByRole('list', { name: 'Tickets, newest first' });
+  await page.getByLabel('Order text').fill('buy 10 Alphabet at market');
+  await page.getByRole('button', { name: 'Draft it' }).click();
+  await expect(page.getByTestId('clarification')).toBeVisible();
+  // A new order replaces the question on the right; #1 must not be left stuck.
+  await page.getByLabel('Order text').fill('buy 100 AAPL at 195.50');
+  await page.getByRole('button', { name: 'Draft it' }).click();
+  await expect(page.getByTestId('draft-card')).toHaveCount(1);
+  await expect(page.getByTestId('clarification')).toHaveCount(0);
+  await expect(log).toContainText('Needs a choice: press Try again');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('clarification')).toContainText('matches more than one ticker');
+  await page.getByRole('button', { name: /GOOGL/ }).click();
+  await expect(page.getByTestId('draft-card')).toHaveCount(2);
+
+  // A refused/unresolved entry can simply be removed from the list.
+  await page.getByLabel('Order text').fill('buy 10 Alphabet at market');
+  await page.getByRole('button', { name: 'Draft it' }).click();
+  await expect(page.getByTestId('clarification')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove #3 from the list' }).click();
+  await expect(page.getByTestId('clarification')).toHaveCount(0);
+  await expect(log).not.toContainText('#3');
+});
+
+test('Clear all cancels open drafts after one confirmation and empties the list; nothing reaches Silexx', async ({ page }) => {
+  const api = await mockApi(page);
+  await page.goto('/');
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByLabel('Order text').fill('buy 100 AAPL at 195.50');
+    await page.getByRole('button', { name: 'Draft it' }).click();
+    await expect(page.getByTestId('draft-card')).toHaveCount(i + 1);
+  }
+  // Saying no to the confirmation changes nothing.
+  page.once('dialog', (dlg) => void dlg.dismiss());
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page.getByTestId('draft-card')).toHaveCount(2);
+  page.once('dialog', (dlg) => {
+    expect(dlg.message()).toContain('Cancel 2 open drafts');
+    void dlg.accept();
+  });
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page.getByTestId('draft-card')).toHaveCount(0);
+  await expect(page.getByText('No tickets yet')).toBeVisible();
+  expect(api.calls.filter((c) => c.endsWith('/cancel'))).toHaveLength(2);
+  expect(api.calls.some((c) => c.endsWith('/handoff'))).toBe(false);
+});
+
 test('refusal: several orders in one utterance → nothing drafted, reason shown', async ({ page }) => {
   await mockApi(page, {
     parse: { drafts: [], clarifications: [], refusals: [{ code: 'MULTI_ORDER_UNSUPPORTED', message: 'This sounds like more than one order (heard: buy, sell). Enter one order at a time. Nothing was drafted.' }] },
