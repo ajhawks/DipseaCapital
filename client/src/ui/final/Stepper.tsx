@@ -21,7 +21,7 @@ const LABEL: Record<StepStatus, string> = {
 function Glyph({ status, n }: { status: StepStatus; n: number }) {
   if (status === 'done') {
     return (
-      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5">
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-3 w-3">
         <path fillRule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.58l7.3-7.3a1 1 0 0 1 1.4 0Z" clipRule="evenodd" />
       </svg>
     );
@@ -38,17 +38,17 @@ export default function Stepper({ steps }: { steps: Step[] }) {
       {steps.map((s, i) => {
         const next = steps[i + 1];
         return (
-          <li key={s.label} className="relative flex flex-col items-center gap-1.5" aria-current={s.status === 'current' ? 'step' : undefined}>
+          <li key={s.label} className="relative flex min-w-0 flex-col items-center gap-1" aria-current={s.status === 'current' ? 'step' : undefined}>
             {next && (
               <span
                 aria-hidden="true"
-                className={`absolute left-[calc(50%+1.25rem)] right-[calc(-50%+1.25rem)] top-3.5 h-0.5 rounded-full ${s.status === 'done' && (next.status === 'done' || next.status === 'current') ? 'bg-indigo-600' : 'bg-stone-200'}`}
+                className={`absolute left-[calc(50%+1rem)] right-[calc(-50%+1rem)] top-3 h-0.5 rounded-full ${s.status === 'done' && (next.status === 'done' || next.status === 'current') ? 'bg-indigo-600' : 'bg-stone-200'}`}
               />
             )}
-            <span className={`relative flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ring-1 ring-inset ${DOT[s.status]}`}>
+            <span className={`relative flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ring-1 ring-inset ${DOT[s.status]}`}>
               <Glyph status={s.status} n={i + 1} />
             </span>
-            <span className={`text-center text-sm font-semibold ${LABEL[s.status]}`}>
+            <span className={`text-center text-xs font-semibold leading-tight ${LABEL[s.status]}`}>
               {s.label}
               <span className="sr-only">: {s.note}</span>
             </span>

@@ -474,3 +474,62 @@ test('whisper hears nothing → asks to try again, nothing is parsed', async ({ 
   await expect(page.getByRole('alert')).toContainText('No words were heard');
   expect(api.calls).not.toContain('POST /api/parse');
 });
+
+// ── S3.8 follow-up: ticket layout ─────────────────────────────────────────────
+
+for (const size of [{ width: 1280, height: 720 }, { width: 800, height: 900 }]) {
+  test(`layout ${size.width}×${size.height}: several tickets never overlap, no sideways scroll, newest Confirm reachable`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await mockApi(page);
+    // Tickets 1, 3 and 5 (so also the newest) carry two warnings: the tallest ordinary awaiting ticket.
+    let n = 0;
+    await page.route('**/api/parse', async (route) => {
+      n += 1;
+      if (n % 2 === 0) return route.fallback();
+      const d = {
+        ...BASE_DRAFT, id: `w${n}`, version: 1, state: 'awaiting_confirmation', quantity: 10000, timeInForce: 'GTC', account: 'DIPSEA-MAIN-PRIME-0001',
+        issues: [
+          { code: 'LARGE_NOTIONAL', severity: 'warning', message: 'Notional value is $1,955,000, above your $1,000,000 review threshold.' },
+          { code: 'PRICE_AWAY', severity: 'warning', message: 'Limit price is 6.2% away from the last trade ($184.10).' },
+        ],
+      };
+      return route.fulfill({ json: { drafts: [d], clarifications: [], refusals: [] } });
+    });
+    await page.goto('/');
+    const cards = page.getByTestId('draft-card');
+    for (let i = 0; i < 5; i++) {
+      await page.getByLabel('Order text').fill(`buy ${100 + i} AAPL at 195.50`);
+      await page.getByRole('button', { name: 'Draft it' }).click();
+      await expect(cards).toHaveCount(i + 1);
+    }
+    await page.waitForTimeout(400); // let the fade-in finish
+
+    const boxes = await cards.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i] as DOMRect;
+        const b = boxes[j] as DOMRect;
+        const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        expect(overlap, `cards ${i} and ${j} overlap`).toBe(false);
+      }
+    }
+    const { scrollW, clientW } = await page.evaluate(() => ({ scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth }));
+    expect(scrollW).toBeLessThanOrEqual(clientW);
+
+    // The newest ticket (with warnings) fits: once scrolled to, its whole card and Confirm are on screen.
+    const newest = cards.last();
+    await newest.scrollIntoViewIfNeeded();
+    // Measured against what is actually visible: the viewport, and on wide screens the
+    // ticket pane, which scrolls on its own and clips whatever is outside it.
+    const fits = await newest.evaluate((card) => {
+      const pane = (card.closest('section[aria-label="Tickets"]') as HTMLElement).getBoundingClientRect();
+      const confirm = [...card.querySelectorAll('button')].find((b) => b.textContent === 'Confirm and send draft to Silexx') as HTMLElement;
+      const top = Math.max(0, pane.top);
+      const bottom = Math.min(window.innerHeight, pane.bottom);
+      const inside = (r: DOMRect) => r.top >= top - 1 && r.bottom <= bottom + 1 && r.left >= 0 && r.right <= window.innerWidth;
+      return { confirm: inside(confirm.getBoundingClientRect()), card: inside(card.getBoundingClientRect()) };
+    });
+    expect(fits.confirm, 'newest ticket Confirm is fully visible').toBe(true);
+    if (size.width >= 1024) expect(fits.card, 'the whole newest ticket fits in the ticket pane').toBe(true);
+  });
+}
