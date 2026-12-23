@@ -1,5 +1,6 @@
 import type { Clarification, ParsedOrder, Refusal } from '@silexx/shared';
 import { interpretWithNLP } from '../nlp/index.js';
+import { normalizeTranscript } from '../normalize/index.js';
 import { ParseError } from './ParseError.js';
 
 /**
@@ -54,11 +55,14 @@ function fromParseError(err: ParseError, path: ParsePath): ParseOutcome {
 }
 
 export async function parseUtterance(transcript: string, symbolOverride?: string): Promise<ParseOutcome> {
-  const refusal = coreScopeRefusal(transcript);
+  // S2.2: normalize first (fillers, spelled tickers, spoken numbers, corrections), so
+  // the scope checks and the model see one clean, corrected utterance.
+  const normalized = normalizeTranscript(transcript);
+  const refusal = coreScopeRefusal(normalized.text);
   if (refusal) return { kind: 'refusal', refusal, path: 'rule' };
 
   try {
-    return { kind: 'order', order: await interpretWithNLP(transcript, symbolOverride), path: 'llm' };
+    return { kind: 'order', order: await interpretWithNLP(normalized.text, symbolOverride), path: 'llm' };
   } catch (err) {
     if (!(err instanceof ParseError)) throw err;
     if (err.code === 'PARSE_FAILED' && /NLP service/.test(err.message)) throw new ParserUnavailableError();
