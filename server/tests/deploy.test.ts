@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createApp } from '../src/app.js';
 import {
   applyPlatformDefaults,
+  isHosted,
   parseTrustProxy,
   productionConfigProblems,
   productionConfigWarnings,
@@ -107,6 +108,15 @@ describe('production config', () => {
       expect(productionConfigProblems(withDefaults({ ...RENDER_OK, LLM_BASE_URL: bad })).join()).toMatch(
         /LLM_BASE_URL must be unset or loopback/,
       );
+  });
+
+  it('Render ignores ALLOW_INTERNAL_LLM: only unset or loopback, as before', () => {
+    const problems = productionConfigProblems(
+      withDefaults({ ...RENDER_OK, ALLOW_INTERNAL_LLM: 'ollama', LLM_BASE_URL: 'http://ollama:11434/v1' }),
+    );
+    expect(problems).toEqual([
+      'LLM_BASE_URL must be unset or loopback on Render: the language model is local only (ADR 001).',
+    ]);
   });
 
   it('warns (does not refuse) when Google sign-in is not configured', () => {
@@ -233,5 +243,109 @@ describe('HTTP', () => {
       expect(body.ip).not.toBe('203.0.113.7');
       expect(body.secure).toBe(false);
     });
+  });
+});
+
+// ── Oracle Always Free (S4.7) ──────────────────────────────────────────────────
+
+const ORACLE_OK: NodeJS.ProcessEnv = {
+  NODE_ENV: 'production',
+  DEPLOY_TARGET: 'oracle',
+  PUBLIC_URL: 'https://orders.example.com',
+  DATABASE_URL: 'postgres://u:p@db/voe',
+  SILEXX_MODE: 'off',
+  WHISPER_URL: 'http://whisper:8178',
+};
+
+describe('hosted deploy on Oracle (DEPLOY_TARGET=oracle)', () => {
+  it('counts Render and any DEPLOY_TARGET except local as hosted', () => {
+    expect(isHosted({ RENDER: 'true' })).toBe(true);
+    expect(isHosted({ DEPLOY_TARGET: 'oracle' })).toBe(true);
+    expect(isHosted({ DEPLOY_TARGET: ' Oracle ' })).toBe(true);
+    expect(isHosted({ DEPLOY_TARGET: 'local' })).toBe(false);
+    expect(isHosted({ DEPLOY_TARGET: '' })).toBe(false);
+    expect(isHosted({})).toBe(false);
+  });
+
+  it('starts with the compose settings and defaults TRUST_PROXY to one hop (Caddy)', () => {
+    const env = withDefaults(ORACLE_OK);
+    expect(env['TRUST_PROXY']).toBe('1');
+    expect(env['ALLOWED_ORIGINS']).toBe('https://orders.example.com');
+    expect(productionConfigProblems(env)).toEqual([]);
+  });
+
+  it('a local smoke test of the image (no DEPLOY_TARGET) gets no hosting rules or TRUST_PROXY', () => {
+    const env = withDefaults({ NODE_ENV: 'production', DATABASE_URL: 'x', PUBLIC_URL: 'http://localhost:8080', SILEXX_MODE: 'stub' });
+    expect(env['TRUST_PROXY']).toBeUndefined();
+    expect(productionConfigProblems(env)).toEqual([]);
+  });
+
+  it('refuses any Silexx setting, naming variables but never values', () => {
+    const problems = productionConfigProblems(
+      withDefaults({
+        ...ORACLE_OK,
+        SILEXX_MODE: 'dry_run',
+        SILEXX_USERNAME: 'trader-name-secret',
+        SILEXX_LIVE_UNLOCK: 'I_UNDERSTAND_THIS_IS_PRODUCTION',
+      }),
+    );
+    const text = problems.join('\n');
+    expect(text).toMatch(/SILEXX_MODE must be off on a hosted deploy/);
+    expect(text).toMatch(/Silexx settings must not be set on a hosted deploy: SILEXX_USERNAME, SILEXX_LIVE_UNLOCK\./);
+    expect(text).not.toContain('trader-name-secret');
+    expect(text).not.toContain('I_UNDERSTAND');
+    expect(text).not.toContain('dry_run');
+  });
+
+  it('allows an unset or loopback LLM_BASE_URL; refuses the ollama service without ALLOW_INTERNAL_LLM', () => {
+    for (const ok of [undefined, '', 'http://localhost:11434/v1', 'http://127.0.0.1:11434/v1'])
+      expect(productionConfigProblems(withDefaults({ ...ORACLE_OK, LLM_BASE_URL: ok }))).toEqual([]);
+    for (const bad of ['http://ollama:11434/v1', 'http://10.0.0.5:11434/v1', 'https://api.example.com/v1', 'not a url'])
+      expect(productionConfigProblems(withDefaults({ ...ORACLE_OK, LLM_BASE_URL: bad })).join()).toMatch(
+        /LLM_BASE_URL must be unset or loopback on a hosted deploy/,
+      );
+  });
+
+  it('with ALLOW_INTERNAL_LLM=ollama, allows exactly http://ollama and nothing else', () => {
+    const allow = { ...ORACLE_OK, ALLOW_INTERNAL_LLM: 'ollama' };
+    for (const ok of ['http://ollama:11434/v1', 'http://OLLAMA:11434/v1', 'http://localhost:11434/v1', undefined])
+      expect(productionConfigProblems(withDefaults({ ...allow, LLM_BASE_URL: ok }))).toEqual([]);
+    for (const bad of [
+      'https://ollama:11434/v1',
+      'http://user:pw@ollama:11434/v1',
+      'http://ollama.example.com/v1',
+      'http://ollama-proxy:11434/v1',
+      'http://10.0.0.5:11434/v1',
+      'https://api.example.com/v1',
+    ]) {
+      const text = productionConfigProblems(withDefaults({ ...allow, LLM_BASE_URL: bad })).join();
+      expect(text).toMatch(/LLM_BASE_URL must be unset or loopback on a hosted deploy/);
+      expect(text).not.toContain('pw@');
+    }
+  });
+
+  it('refuses any other ALLOW_INTERNAL_LLM value, without echoing it', () => {
+    const text = productionConfigProblems(
+      withDefaults({ ...ORACLE_OK, ALLOW_INTERNAL_LLM: 'api.example.com', LLM_BASE_URL: 'http://ollama:11434/v1' }),
+    ).join('\n');
+    expect(text).toMatch(/ALLOW_INTERNAL_LLM may only be empty or "ollama"/);
+    expect(text).toMatch(/LLM_BASE_URL must be unset or loopback/);
+    expect(text).not.toContain('api.example.com');
+  });
+
+  it('keeps the generic production rules (https, origins, Secure cookies)', () => {
+    expect(
+      productionConfigProblems(withDefaults({ ...ORACLE_OK, PUBLIC_URL: 'http://orders.example.com' })).join(),
+    ).toMatch(/https/);
+    expect(productionConfigProblems(withDefaults({ ...ORACLE_OK, COOKIE_SECURE: 'false' })).join()).toMatch(
+      /COOKIE_SECURE/,
+    );
+  });
+
+  it('warns when voice is not configured on Oracle (not on Render)', () => {
+    expect(productionConfigWarnings(withDefaults(ORACLE_OK)).join()).not.toMatch(/WHISPER_URL/);
+    const { WHISPER_URL: _w, ...noVoice } = ORACLE_OK;
+    expect(productionConfigWarnings(withDefaults(noVoice)).join()).toMatch(/WHISPER_URL not set/);
+    expect(productionConfigWarnings(withDefaults(RENDER_OK)).join()).not.toMatch(/WHISPER_URL/);
   });
 });

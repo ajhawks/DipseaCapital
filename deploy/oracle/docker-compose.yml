@@ -1,0 +1,214 @@
+# Production stack for one Oracle Cloud Always Free VM (S4.7).
+# Ubuntu 24.04 on Ampere A1 (arm64), sized for 2 OCPU / 12 GB RAM + 4 GB swap.
+# Step by step: docs/deploy-oracle.md. Run it through deploy.sh, which does:
+#
+#   docker compose -p voe --env-file /opt/voe/.env \
+#     -f /opt/voe/app/deploy/oracle/docker-compose.yml up -d --build --wait
+#
+# Only `caddy` publishes ports (80, 443). Everything else is on the internal
+# `backend` network, which has no route to the internet. `app` is on both
+# networks: Caddy reaches it on `edge`, and it needs outbound https for Google
+# sign-in. Nothing here connects to Silexx (SILEXX_MODE=off, enforced at startup).
+#
+# Memory budget (limits): ollama 7 GiB + whisper 1 GiB + db 1 GiB + app 768 MiB
+# + caddy 256 MiB ≈ 10 GiB, leaving ~2 GiB for Ubuntu and image builds.
+
+name: voe
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  restart: unless-stopped
+  logging: *logging
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  caddy:
+    <<: *hardening
+    image: caddy:2.11
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in /opt/voe/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in /opt/voe/.env}
+      CADDY_GLOBAL_EXTRA: ${CADDY_GLOBAL_EXTRA:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates and ACME account: keep this volume
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    networks: [edge]
+    mem_limit: 256m
+    healthcheck:
+      # Caddy's admin API answers only inside the container.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  app:
+    <<: *hardening
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: voe-app:local
+    depends_on:
+      db:
+        condition: service_healthy
+      whisper:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=512
+      PORT: "10000"
+      # Turns on the hosted safety checks (server/src/deploy/productionConfig.ts).
+      DEPLOY_TARGET: oracle
+      PUBLIC_URL: https://${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in /opt/voe/.env}
+      # Exactly one proxy in front of the app: Caddy.
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: "true"
+      DATABASE_URL: postgres://voe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in /opt/voe/.env}@db:5432/voe
+      DATABASE_SSL: "false"
+      ALLOWED_GOOGLE_DOMAIN: ${ALLOWED_GOOGLE_DOMAIN:-dipseacapital.com}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+      SESSION_ABSOLUTE_MINUTES: ${SESSION_ABSOLUTE_MINUTES:-720}
+      SANITY_MAX_QUANTITY: ${SANITY_MAX_QUANTITY:-}
+      SANITY_MAX_NOTIONAL: ${SANITY_MAX_NOTIONAL:-}
+      # Never connect to Silexx from hosting (standing constraint). The server
+      # refuses to start if any Silexx setting is present.
+      SILEXX_MODE: "off"
+      # Voice: whisper.cpp on the internal network. Audio is never stored (INV-11).
+      WHISPER_URL: http://whisper:8178
+      WHISPER_ALLOWED_HOSTS: whisper
+      WHISPER_TIMEOUT_MS: ${WHISPER_TIMEOUT_MS:-20000}
+      # Local LLM on this VM (owner decision D12, ADR 001 amendment 2026-12-22):
+      # only the internal `ollama` service, never a hosted model API.
+      ALLOW_INTERNAL_LLM: ollama
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+      # 2 ARM cores are much slower than a Mac; see docs/deploy-oracle.md §7.
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-60000}
+      LLM_MIN_CONFIDENCE: ${LLM_MIN_CONFIDENCE:-0.6}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    networks: [edge, backend]
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:10000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  db:
+    <<: *hardening
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_USER: voe
+      POSTGRES_DB: voe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in /opt/voe/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    mem_limit: 1g
+    shm_size: 128m
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voe -d voe"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  whisper:
+    <<: *hardening
+    build:
+      context: ./whisper
+    image: voe-whisper:local
+    # 2 threads = the VM's 2 OCPUs.
+    command: ["--model", "/models/ggml-base.en.bin", "--host", "0.0.0.0", "--port", "8178", "--language", "en", "--threads", "2"]
+    volumes:
+      # Downloaded once by fetch-model.sh; read-only in the container.
+      - ${WHISPER_MODEL_FILE:-/opt/voe/models/ggml-base.en.bin}:/models/ggml-base.en.bin:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    networks: [backend]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8178/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  ollama:
+    <<: *hardening
+    image: ollama/ollama:0.40.25
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      # One request at a time, one model, kept in memory (reloading 5 GB from
+      # disk on every parse would take far longer than the parse itself).
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: "-1"
+      # The parse prompt is well under 2k tokens; a small context saves memory.
+      OLLAMA_CONTEXT_LENGTH: "4096"
+    volumes:
+      - ollama-models:/root/.ollama
+    cap_drop: [ALL]
+    networks: [backend]
+    # llama3.1:8b (Q4_K_M) needs ~5-6 GiB loaded.
+    mem_limit: 7g
+    healthcheck:
+      # The server answers; it is healthy even before the model is pulled.
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # One-off model download (fetch-model.sh). The running `ollama` service has no
+  # internet access, so the pull happens in this throwaway container, which is
+  # on the `edge` network and writes into the same volume. Never started by `up`.
+  ollama-pull:
+    image: ollama/ollama:0.40.25
+    profiles: [setup]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - 'ollama serve >/dev/null 2>&1 & sleep 3 && ollama pull "$$LLM_MODEL" && ollama list'
+    environment:
+      LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [edge]
+    logging: *logging
+
+networks:
+  edge: {}
+  backend:
+    internal: true
+
+volumes:
+  pgdata: {}
+  caddy-data: {}
+  caddy-config: {}
+  ollama-models: {}

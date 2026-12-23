@@ -1,0 +1,61 @@
+# Caddy for the Oracle VM (S4.7): the only thing reachable from the internet.
+# Gets and renews a Let's Encrypt certificate for PUBLIC_HOSTNAME on its own
+# (needs ports 80 and 443 open and the DNS A record pointing at this VM).
+{
+	email {$ACME_EMAIL}
+	# Leave CADDY_GLOBAL_EXTRA empty in production. The local test sets it to
+	# `local_certs` (Caddy's own CA instead of Let's Encrypt).
+	{$CADDY_GLOBAL_EXTRA}
+	servers {
+		# Slow-client limits; a voice clip is ~1 MiB.
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+{$PUBLIC_HOSTNAME} {
+	# The largest legitimate request is a voice clip (1 MiB cap in the app).
+	request_body {
+		max_size 2MB
+	}
+
+	encode zstd gzip
+
+	header {
+		# The app sets the same value; deferred so the proxied response ends up
+		# with exactly one copy.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-Via
+		defer
+	}
+
+	# Access log on stdout (docker log rotation applies). No query strings (the
+	# Google sign-in callback carries a one-time code there), no cookies, no
+	# auth headers. Caddy never logs request or response bodies.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp \?.*$ ""
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>Referer delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+
+	# Exactly one proxy hop in front of the app (TRUST_PROXY=1). Caddy replaces
+	# any X-Forwarded-For sent by the client with the real client address.
+	reverse_proxy app:10000 {
+		health_uri /api/health
+		health_interval 30s
+	}
+}
+
+# Plain http (port 80) only redirects to https and answers ACME challenges;
+# Caddy does both automatically for the site above.

@@ -38,6 +38,15 @@ tested against a docs-faithful stub and stays locked (new S5.2a). New tasks S1.7
 (Postgres port) and S3.8 (UI variants). The working order is §6 "Revision 3 build
 sequence".
 
+**Revision 4 (2026-12-22, owner decision):** host on **Oracle Cloud Always Free**
+instead of Render, because it is free and voice must work hosted. D3b changes to
+"Oracle Always Free (Render kept as paid fallback)"; `render.yaml` and
+`docs/deploy-render.md` stay in the repo unchanged in behaviour. New task **S4.7**
+(Oracle Always Free deployment). Owner decisions the same day: D12 the local LLM
+may run on the firm's own Oracle VM (ADR 001 amended; still never a hosted LLM
+API), D13 hostname `orders.dipseacapital.com`, D14 upgrade to Pay-As-You-Go with
+a $1 budget alert.
+
 ---
 
 ## 1. Assessment
@@ -125,7 +134,7 @@ Ordered by how much work they block. Code tasks that depend on them say so.
 | **D1** | Does Silexx have an official API/SDK that populates a draft ticket **without submitting**? Does it support idempotency keys, ticket lookup by ID or client key, and reading back ticket fields and status? | S5.2 → **pilot** and release | **Answered 2026-12-22:** `CreateOrder` with route `STAGE` holds the order unrouted; token login (1 h); 200 req/min; no documented idempotency key; order lookup exists. Certification access still missing, so S5.2 stays blocked and S5.2a is built against a stub. Original note: Ask Cboe now; it's the critical path. **If no such API exists, the product changes** (e.g. the app shows a structured ticket the trader keys in by hand). Decide that before Phase 3. The lookup/read-back answer sets how strong R-VERIFY can be |
 | **D2** | Speech recognition: self-hosted Whisper, or explicitly approve Web Speech (Google) for a pilot? | S3.6 (Core voice) | **Decided 2026-12-22:** self-hosted whisper.cpp. Until then, Core runs on manual text entry and Web Speech stays dev-only |
 | **D3a** | Storage engine | S1.2, S1.4, S1.5 (R-ATOMIC needs transactions) | **Decided 2026-12-22: PostgreSQL** (S1.7) (already proposed; one store for drafts, audit, settings, history). Runs in Docker locally regardless of hosting |
-| D3b | Hosting provider | S4.6 | **Decided 2026-12-22:** Render (Docker web service + Render Postgres, managed HTTPS) |
+| D3b | Hosting provider | S4.6, S4.7 | **Decided 2026-12-22 (Revision 4):** Oracle Always Free (Render kept as paid fallback). One Ampere A1 VM runs Caddy (HTTPS), the app, Postgres and whisper.cpp in Docker Compose. Was: Render (Docker web service + Render Postgres, managed HTTPS) |
 | **D4** | SSO provider (OIDC/SAML) and group → role mapping | S4.1, S4.2 | **Decided 2026-12-22:** Google OIDC (authorization code + PKCE), Workspace `hd` = `dipseacapital.com`, admin allowlist, then TOTP; no password login. Roles: `admin` flag only until S4.2 |
 | **D5** | Silexx-required fields: TIF values, account selection, short sale vs. sell, buy-to-cover, options open/close | S1.1 final schema, S5.2 | Model them now as optional typed fields; mark required after D1 |
 | **D6** | Transcript retention in audit (store text? hash only? N days?) | S1.5 schema | Store the transcript in the audit record with a separate retention class; never store audio |
@@ -134,6 +143,9 @@ Ordered by how much work they block. Code tasks that depend on them say so.
 | D9 | Eval acceptance criteria incl. per-category minimums | S2.8 gate | Start with the spec targets plus ≥90% per category and 0 trap hallucinations; ratchet upward |
 | D10 | Audit retention/archival, backup RPO/RTO, eval-audio consent | S4.6, S5.1 | Needed before the pilot, not before Phase 1 code |
 | D11 | Is a sandbox pilot enough, or must the pilot use production Silexx (traders manually submitting real orders)? | Pilot scope, S4.6 | Start in the Silexx sandbox / UAT; move to production after a clean sandbox period |
+| **D12** | May the local LLM (Ollama `llama3.1:8b`) run on the firm's Oracle VM? ADR 001 says the model runs locally only | S4.7 | **Decided 2026-12-22 (owner): yes.** The model may run on a firm-controlled, self-hosted VM (Oracle Always Free); still never a hosted LLM API (ADR 001 amended). `ollama` is part of the default stack, internal network only, with `ALLOW_INTERNAL_LLM=ollama` set in the compose file. On 2 Ampere cores the model path is much slower than the Mac's 2–4 s; `LLM_TIMEOUT_MS` is raised on the VM and the latency is measured after the first deploy. The rule fast path is unaffected |
+| **D13** | Public hostname for the Oracle deploy | S4.7 go-live | **Decided 2026-12-22 (owner):** `orders.dipseacapital.com` (DNS A record → the VM's reserved public IP; the owner gets step-by-step DNS directions in `docs/deploy-oracle.md`) |
+| **D14** | Upgrade the Oracle account to Pay-As-You-Go? | S4.7 | **Decided 2026-12-22 (owner): yes**, with a $1 budget alert. Always Free resources stay free on PAYG, and Oracle doesn't reclaim "idle" Always Free VMs on paid accounts |
 
 ---
 
@@ -639,6 +651,40 @@ Blueprint and does the first hosted sign-in; check after first deploy that logge
 client IPs are real (one proxy hop assumed). Backups/restore drill, staging and
 D10 remain for the pilot.
 
+**S4.7 🔄 [Core, added Revision 4] Oracle Always Free deployment.** After S4.6,
+D3b. One Ubuntu 24.04 ARM64 (Ampere A1) VM, sized for 2 OCPU / 12 GB (the free
+allowance may be smaller than the old 4/24). `deploy/oracle/docker-compose.yml`:
+Caddy (the only service with published ports; Let's Encrypt HTTPS, HSTS, request
+size limit, access logs without query strings), the app from the repo
+`Dockerfile` (native arm64), Postgres 16 (named volume, internal network),
+whisper.cpp `whisper-server` built from a pinned upstream tag (CPU-only, non-root,
+model mounted read-only, internal only), and Ollama `llama3.1:8b` (D12 approved:
+default stack, internal only, `ALLOW_INTERNAL_LLM=ollama`). Healthchecks, memory limits, log rotation,
+secrets only in `/opt/voe/.env` on the VM. The production safety checks apply to
+any hosted target (`DEPLOY_TARGET=oracle`), not just Render: no Silexx setting,
+`SILEXX_MODE=off`, `LLM_BASE_URL` unset/loopback or (only with
+`ALLOW_INTERNAL_LLM=ollama`) exactly the internal `ollama` service. VM scripts
+(`bootstrap.sh`, `deploy.sh`, `rollback.sh`, `backup.sh` + systemd timer,
+`restore.sh`, `fetch-model.sh`), CI validation of the compose file + shellcheck,
+and `docs/deploy-oracle.md` for the owner. Voice works hosted: audio goes from the
+browser to the firm's own VM over HTTPS and is never stored (INV-11). Nothing
+connects to Silexx.
+*Accept:* the full production stack runs locally on arm64 (Caddy `tls internal`):
+all services healthy, client + `/api/health` (HSTS) + `/api/auth/session` 401
+through Caddy, a real transcription through the internal whisper service, only
+Caddy's ports published, `backup.sh` → `restore.sh` into a fresh database with
+`audit:verify` ok; build, lint, jest (memory + Postgres) and Playwright green.
+Open owner steps: Oracle account + VM, DNS A record for `orders.dipseacapital.com`,
+Google redirect URI, first admin, model downloads on the VM, LLM latency check.
+*Status 2026-12-22 (built, local Accept met; go-live pending the owner):*
+`deploy/oracle/` (compose, Caddyfile, whisper Dockerfile at whisper.cpp v1.9.6,
+ollama 0.40.25, scripts, systemd timer, local-test override), hosted checks via
+`DEPLOY_TARGET` in `productionConfig.ts`, CI job `oracle`, `docs/deploy-oracle.md`,
+ADR 001 amendment. Not verifiable from here: Let's Encrypt issuance, Oracle's
+iptables/security-list behaviour, A1 capacity, model-path latency on 2 Ampere
+cores, and the Ollama model pull (not downloaded locally by rule). Each has a
+check in `docs/deploy-oracle.md` (§7, §10).
+
 **S4.3 ⬜ [V1] Settings + history.** After S1.2, S4.1. Per-user defaults seeded from
 built-ins (seeding never overwrites saved values). Drafts snapshot the settings
 used at creation. Changes are audited in the same transaction (R-ATOMIC). 30-day
@@ -862,3 +908,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-22 | S2.9 TIF phrases | Real whisper transcripts: "Buy 50 Amazon Limit 187.25 Good for the Day." refused, "Sell 500 TSLA limit 245, day." on the LLM path. New category `tif_account` (20 dev + 12 heldout generated, 8 handwritten dev; half whisper-style; 10 dev refusal cases); runner grades `timeInForce`. Dev before (ae590ac, 319 cases) 100%, `2026-12-23T02-36-09_…_dev.json`; dev with new cases on the old parser 95.1% (330/347), `tif_account` 37.0%, fast path 96.5%, `…T02-40-37_…_dev.json`. After (`…T02-42-34_…_dev.json`): 100% (347/347), 17 fixed / 0 broke (p = 1.5e-5), `tif_account` 100% (p = 1.5e-5), all other categories +0/−0 (p = 1.0), traps 0/97, fast path 100%, rule p95 < 1 ms. Heldout once (`…T02-43-15_…_heldout.json`): 99.1% (214/216), `tif_account` 12/12, vs S2.4 heldout 0 / 0 (p = 1.0); misses unchanged (bare trailing price, left open). `pipelineSourceHash` b0931a390434 → daf2888bf9c4; `nlpSourceHash` unchanged (249043ec72db, `services/nlp` untouched). 33 new test cases (`parser` 13, `pipeline` 19 incl. 11 refusal phrases, `parseRoute` 1: draft carries `timeInForce: DAY`, GTC refused and audited). Server jest 463 + 7 skipped in-memory, 470/470 on Postgres (`--runInBand`; parallel runs timed out in `freshStore` hooks while the machine was at load ~18 from other work, different tests each run, all passing serially), Playwright 16/16, build + lint clean |
 | 2026-12-22 | S4.6 (Rev 3: Render) | Docker image 382 MB (node:22-bookworm-slim, uid 1000 `node`); run against local Postgres: migrations `001`–`003` applied on boot, `/api/health` 200, `/` serves the client with page CSP (headless Chromium: sign-in page renders, Inter font loads, no CSP violations), `/api/auth/session` 401, `/api/nope` JSON 404, Google start without keys → 302 `/?signin_error=unavailable`, `npm run user … add` + `audit:verify` work in the container, `docker stop` → `server_stop` SIGTERM exit 0; refusals shown for Render + Silexx settings and non-localhost http. Server jest 247 + 7 skipped in-memory (14 new in `deploy.test.ts`, incl. `TRUST_PROXY=1` previously treated as an IP and never trusted), 254/254 on Postgres; Playwright 12/12; build + lint clean; Vite HTTPS opt-in served 200 with a test cert |
 | 2026-12-22 | S3.8 follow-up (ticket layout) | Reproduced with 1, 3 and 6 tickets (warnings, edit form, clarification, long utterance) at 1440×900, 1280×720, 1024×768, 800×900: no card boxes overlapped and no sideways scroll, but a two-warning ticket was 720 px in a 602 px pane at 1280×720 (Confirm off-screen) and a new clarification stayed scrolled out of view above the tickets. After: same ticket 486 px, every tested ticket fits its pane with Confirm visible. New layout test fails on the old UI (newest Confirm not visible at 1280×720), passes now. Playwright 18/18, build + lint clean. Eight final screenshots regenerated; before/after in `docs/ui-variants/final/fixes/` |
+| 2026-12-22 | S4.7 (Oracle Always Free, local) | Full production stack on arm64 Docker (Mac, same arch as the A1 VM) with Caddy `local_certs` on `voe.localhost`, throwaway project/volumes: `deploy.sh` → all 5 services healthy in ~2 min (cached base images); through Caddy `/api/health` 200 with exactly one `Strict-Transport-Security`, `/` serves the client, `/api/auth/session` 401, http → 308 https, 3 MB body → 413, 1.2 MB unauthenticated → 401; access log has no query string (callback `code` absent). `docker compose ps`: only Caddy publishes (127.0.0.1:18080/18443). App container → internal whisper via the app's own client: macOS `say` WAV "Buy one hundred shares of Apple at one ninety five fifty" → "Buy 100 shares of Apple at 195.50" (1.7 s, 2 threads), parsed on the rule path to BUY 100 AAPL LIMIT 195.50; model-path phrasing → "parsing service unavailable" (model not pulled, ollama reached: 404). whisper has no egress (DNS fails). `ollama-pull` reached the registry (tested with a nonexistent model name; nothing downloaded). `backup.sh` → 3 KB dump, 16 table entries; db volume deleted, `restore.sh` into the fresh db in 7 s: a draft left `in_progress` → `uncertain` (`handoff_sweep` 1, `HANDOFF_SWEPT_UNCERTAIN` audited, not re-sent), `audit:verify` ok (4 rows). `deploy.sh <commit>` ×2 then `rollback.sh` returned to the first commit; history recorded. Idle memory: whisper 264 MiB, db 38, app 29, caddy 16, ollama 18 (no model). Image refuses to start with `DEPLOY_TARGET=oracle` + a Silexx password + remote `LLM_BASE_URL` (names only, value absent). whisper image 157 MB (34 MB content). Server jest 473 + 7 skipped in-memory (9 new deploy tests), 480/480 on Postgres; Playwright 18/18; build + lint clean. Shellcheck not run locally (not installed; runs in CI) |

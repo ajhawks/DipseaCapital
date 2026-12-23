@@ -140,7 +140,14 @@ clip for whisper; 4 drafted correctly on the rule path, 1 via the local model
 
 ## Not done yet / open questions
 
-- **Hosting. Decided 2026-12-22 (owner): voice stays local only.** No paid,
+- **Hosting: on the Oracle VM (Revision 4, S4.7, 2026-12-22).** whisper.cpp
+  `whisper-server` runs as the internal `whisper` service in
+  `deploy/oracle/docker-compose.yml` (built from the pinned upstream tag, CPU
+  only, 2 threads, model mounted read-only, no published port, no internet
+  access), with `WHISPER_URL=http://whisper:8178` and
+  `WHISPER_ALLOWED_HOSTS=whisper`. See `docs/deploy-oracle.md`. The notes below
+  are about Render, which is now only the paid fallback.
+- **Render (paid fallback). Decided 2026-12-22 (owner): no voice on Render.** No paid,
   memory-hungry whisper service on Render; on the hosted app the mic reports
   "voice unavailable" and typed entry works. (Previous note kept for reference:) On Render, whisper.cpp would have to run
   as a private service (not a public web service) in the same region, with

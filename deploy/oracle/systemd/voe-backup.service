@@ -1,0 +1,13 @@
+# Nightly database backup for the Voice Order Entry Assistant (S4.7).
+# Installed by bootstrap.sh into /etc/systemd/system/.
+[Unit]
+Description=Voice Order Entry: nightly PostgreSQL backup
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+ExecStart=/opt/voe/app/deploy/oracle/backup.sh
+Nice=10

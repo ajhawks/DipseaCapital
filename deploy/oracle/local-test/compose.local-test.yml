@@ -1,0 +1,12 @@
+# Local test of the production stack on a Mac / any arm64 or amd64 machine
+# (S4.7). Layered on top of ../docker-compose.yml; see README in
+# docs/deploy-oracle.md §12. Differences from production:
+#   - Caddy uses its own local CA (CADDY_GLOBAL_EXTRA=local_certs in test.env),
+#     not Let's Encrypt, and publishes only on 127.0.0.1:18080/18443.
+#   - Run it under a separate project name so nothing clashes with production
+#     or the development database.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:18080:80"
+      - "127.0.0.1:18443:443"

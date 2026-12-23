@@ -14,6 +14,17 @@
 > must be unset or loopback, so hosting never calls a remote model. The decision
 > itself (local model only, never a hosted LLM) is unchanged.
 
+> **Amendment 2026-12-22 (owner decision D12, S4.7):** "local" means
+> **firm-controlled and self-hosted**, not only "on a developer's Mac". The model
+> may run on the firm's own Oracle Cloud Always Free VM, next to the app, as the
+> internal `ollama` service in `deploy/oracle/docker-compose.yml`: no published
+> port, reachable only on the VM's internal Docker network, enabled explicitly
+> with `ALLOW_INTERNAL_LLM=ollama` (the server refuses any other non-loopback
+> `LLM_BASE_URL` on a hosted deploy). Trade-intent text still never goes to a
+> hosted LLM API or any third party's model. Render (the paid fallback) still
+> allows only unset or loopback. Expect higher model-path latency on 2 ARM cores
+> than on a Mac; the rule-based fast path is unchanged.
+
 ## Context
 
 Iteration 1 ships a rule-based regex parser (`server/src/services/parser`) that only
