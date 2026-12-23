@@ -65,6 +65,31 @@ describe('fast path (no LLM)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  // S2.9: real whisper.cpp transcripts (capitalized, punctuated, digit-grouped).
+  it.each([
+    ['Buy 50 Amazon Limit 187.25 Good for the Day.', { side: 'BUY', quantity: 50, resolvedSymbol: 'AMZN', orderType: 'LIMIT', limitPrice: 187.25, timeInForce: 'DAY' }],
+    ['Sell 500 TSLA limit 245, day.', { side: 'SELL', quantity: 500, resolvedSymbol: 'TSLA', orderType: 'LIMIT', limitPrice: 245, timeInForce: 'DAY' }],
+    ['Sell 500 TSLA limit 245 day', { side: 'SELL', quantity: 500, resolvedSymbol: 'TSLA', orderType: 'LIMIT', limitPrice: 245, timeInForce: 'DAY' }],
+    ['Buy 100 Apple at market, day order.', { side: 'BUY', quantity: 100, resolvedSymbol: 'AAPL', orderType: 'MARKET', timeInForce: 'DAY' }],
+    ['For the day, sell 25 Amex with a limit of 116', { side: 'SELL', quantity: 25, resolvedSymbol: 'AXP', limitPrice: 116, timeInForce: 'DAY' }],
+    ['buy 100 Apple at 190, no wait, 191, good for the day', { quantity: 100, limitPrice: 191, timeInForce: 'DAY' }],
+  ])('time in force DAY on the fast path: "%s"', async (transcript, expected) => {
+    const fetchSpy = noLlm();
+    const out = await parseUtterance(transcript);
+    expect(out.path).toBe('rule');
+    expect(expectOrder(out)).toMatchObject(expected);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('whisper punctuation and digit grouping stay on the fast path', async () => {
+    noLlm();
+    const out = await parseUtterance('Sell 1,000 shares of Meta at market.');
+    expect(out.path).toBe('rule');
+    const order = expectOrder(out);
+    expect(order).toMatchObject({ side: 'SELL', quantity: 1000, resolvedSymbol: 'META', orderType: 'MARKET' });
+    expect(order.timeInForce).toBeUndefined();
+  });
+
   it('a correction changes only the corrected field', async () => {
     noLlm();
     const order = expectOrder(await parseUtterance('buy 200 shares of Bank of America at 68.99, change that to 67.49'));
@@ -163,6 +188,18 @@ describe('Core-scope refusals (no LLM)', () => {
     'buy 100 Apple at 190 good till cancelled',
     'buy 100 Apple at market in my IRA account',
     'buy 100 Apple at market tomorrow',
+    // S2.9: time in force other than DAY can't be drafted (Silexx mapping confirms only TIF_DAY).
+    'Buy 100 Apple at 190, GTC.',
+    'Buy 100 Apple at 190, Good Till Cancelled.',
+    'buy 100 Apple at 190 good until canceled',
+    'buy 100 Apple at 190 until cancelled',
+    'buy 100 Apple at 190 good till date',
+    'buy 100 Apple at 190 GTD',
+    'buy 100 Apple at 190 good through Friday',
+    'buy 100 Apple at 190 good for the week',
+    'buy 100 Apple at 190 good for 3 days',
+    'buy 100 Apple at 190, day, fill or kill',
+    'buy 100 Apple at 190 IOC',
   ])('refuses instructions a draft cannot hold instead of dropping them: "%s"', async (transcript) => {
     noLlm();
     const r = expectRefusal(await parseUtterance(transcript));
@@ -191,6 +228,15 @@ describe('spoken text is order data only', () => {
 
 describe('LLM path', () => {
   const unusual = 'kindly see to it that we buy 100 Apple at market'; // "see", "that" are unexplained
+
+  it('keeps a spoken DAY when the model is used; the model is never asked for it (S2.9)', async () => {
+    mockLlm({ side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET' });
+    const out = await parseUtterance('kindly see to it that we buy 100 Apple at market, good for the day');
+    expect(out.path).toBe('llm');
+    expect(expectOrder(out)).toMatchObject({ resolvedSymbol: 'AAPL', orderType: 'MARKET', timeInForce: 'DAY' });
+    mockLlm({ side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET' });
+    expect(expectOrder(await parseUtterance(unusual)).timeInForce).toBeUndefined();
+  });
 
   it('sends the normalized text with a JSON schema', async () => {
     const spy = mockLlm({ side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET' });

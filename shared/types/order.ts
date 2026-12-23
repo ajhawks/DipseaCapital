@@ -19,6 +19,8 @@ export interface ParsedOrder {
   limitPrice?: number;
   stopPrice?: number;
   assetClass?: AssetClass;
+  /** Only when the trader said it ("good for the day"); unset otherwise. */
+  timeInForce?: TimeInForce;
   confidence?: number;
 }
 

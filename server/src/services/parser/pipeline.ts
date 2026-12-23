@@ -74,9 +74,12 @@ const CANCEL_RE = /\b(never ?mind|forget (it|that|about it)|cancel (that|it|this
 /**
  * Order instructions this release can't put on a draft. Drafting without them would
  * silently drop part of what the trader said (INV-4), so the utterance is refused.
+ * Time in force: only DAY can be drafted (the Silexx mapping confirms only `TIF_DAY`),
+ * so "good for the day" / "good for day" / "good for today" pass and are read as DAY
+ * by the slot tagger (S2.9); GTC, good till/through, GTD, IOC and FOK stay refused.
  */
 const UNSUPPORTED_RE =
-  /\b(trailing|percent|worth|notional|gtc|good (till|til|until|for)|fill or kill|all or none|ioc|immediate or cancel|vwap|twap|after hours|pre ?market|extended hours|account|tomorrow|tonight|on the open|on the close|at the (open|close))\b|%/;
+  /\b(trailing|percent|worth|notional|gtc|gtd|good (till|til|until|through|thru)|(till|til|until) cancel\w*|good for(?! (the )?day\b| today\b)|fill or kill|all or none|ioc|immediate or cancel|vwap|twap|after hours|pre ?market|extended hours|account|tomorrow|tonight|on the open|on the close|at the (open|close))\b|%/;
 
 const OPTIONS_RE =
   /\b(options?|strikes?|expir\w*|contracts?|calls|puts|weeklys?|weeklies)\b|\b\d+(\.\d+)?\s+(call|put)\b|\b(buy|sell) to (open|close)\b/;
@@ -156,6 +159,7 @@ interface Fields {
   orderType?: 'MARKET' | 'LIMIT' | 'STOP';
   limitPrice?: number;
   stopPrice?: number;
+  timeInForce?: 'DAY';
   confidence?: number;
 }
 
@@ -194,6 +198,7 @@ function finish(f: Fields, symbolOverride: string | undefined, path: ParsePath):
     ...(f.confidence !== undefined ? { confidence: f.confidence } : {}),
     ...(f.orderType === 'LIMIT' ? { limitPrice: f.limitPrice as number } : {}),
     ...(f.orderType === 'STOP' ? { stopPrice: f.stopPrice as number } : {}),
+    ...(f.timeInForce !== undefined ? { timeInForce: f.timeInForce } : {}),
   };
   return { kind: 'order', order, path };
 }
@@ -214,6 +219,8 @@ function mergeLlm(det: Deterministic, llm: LlmOrder, tokens: readonly string[]):
   const said = (n: number | undefined) => n !== undefined && numbers.some((x) => close(x, n));
   const audit = (extra: ParseAudit): ParseAudit => ({ ...extra });
   const f: Fields = { confidence: llm.confidence };
+  // Time in force comes from the words only; the model is never asked for it (S2.9).
+  if (det.timeInForce !== undefined) f.timeInForce = det.timeInForce;
 
   // Side: the lexicon decides (S2.3). The model only gets a veto, which becomes a question.
   if (det.side === 'BUY' || det.side === 'SELL') {
@@ -359,6 +366,7 @@ export async function parseUtterance(
     if (det.orderType !== undefined) f.orderType = det.orderType;
     if (det.limitPrice !== undefined) f.limitPrice = det.limitPrice;
     if (det.stopPrice !== undefined) f.stopPrice = det.stopPrice;
+    if (det.timeInForce !== undefined) f.timeInForce = det.timeInForce;
     return finish(f, symbolOverride, 'rule');
   }
 
