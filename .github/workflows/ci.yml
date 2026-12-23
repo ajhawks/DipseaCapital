@@ -67,3 +67,46 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  # S4.6: the image Render deploys. A broken Dockerfile fails CI (and Render's
+  # "deploy after checks pass" then holds the deploy). Smoke-runs the image too.
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: voe
+          POSTGRES_PASSWORD: voe_ci_only
+          POSTGRES_DB: voe
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U voe -d voe"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t voe:ci .
+
+      - name: Smoke test (migrations, health, client, 401)
+        run: |
+          docker run -d --name voe --network host \
+            -e PORT=10000 \
+            -e PUBLIC_URL=http://localhost:10000 \
+            -e DATABASE_URL=postgres://voe:voe_ci_only@localhost:5432/voe \
+            voe:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:10000/api/health && break
+            sleep 1
+          done
+          curl -fsS http://localhost:10000/api/health
+          curl -fsS http://localhost:10000/ | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:10000/api/auth/session)" = 401
+          docker logs voe | grep -q '"event":"store_ready","backend":"postgres"'
+
+      - name: Container logs
+        if: always()
+        run: docker logs voe || true

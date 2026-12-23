@@ -7,6 +7,13 @@
 *`DESIGN.md` §-references are to the original design doc, removed in S0.1
 (`git show dba25da:DESIGN.md`). The current spec is `DESIGN_DOC.md`.*
 
+> **Update 2026-12-22 (S2.4, S4.6):** the `ENABLE_NLP` flag and the rigid regex
+> parser described below are gone. Every utterance now goes through one pipeline:
+> a deterministic fast path, then this local model only when needed; if the model
+> is unreachable the server answers 503 with no fallback. On Render, `LLM_BASE_URL`
+> must be unset or loopback, so hosting never calls a remote model. The decision
+> itself (local model only, never a hosted LLM) is unchanged.
+
 ## Context
 
 Iteration 1 ships a rule-based regex parser (`server/src/services/parser`) that only

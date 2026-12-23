@@ -1,0 +1,34 @@
+# Keep the build context small and free of secrets (S4.6).
+# Secrets and local config
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+certs/
+# Local dev / tooling state
+.git
+.github
+.claude
+.vscode
+.DS_Store
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+coverage
+data
+*.ndjson
+test-results
+playwright-report
+# Not needed in the image
+docs
+e2e
+playwright.config.ts
+server/tests
+server/eval
+server/scripts/silexx-cert-probe.mts
+docker-compose.yml
+docker
+Dockerfile
+.dockerignore
