@@ -29,7 +29,19 @@ export class SttUnavailableError extends Error {
 export interface WhisperConfig {
   inferenceUrl: string;
   timeoutMs: number;
+  /** Initial prompt (vocabulary hint) sent with every clip. */
+  prompt: string;
 }
+
+/**
+ * Vocabulary hint. Without it whisper base.en hears "buy" as "by" and "sell" as
+ * "Cell" (measured 2026-12-22 on macOS `say` clips: 0/5 sides right without, 6/6
+ * with). Deliberately vocabulary only, never example orders: a prompt with full
+ * orders could leak into the transcript on unclear audio. Silence and noise were
+ * checked with this prompt and produced no order text. The parser still never
+ * guesses the side; this only helps whisper hear the word that was said.
+ */
+export const DEFAULT_WHISPER_PROMPT = 'Trading desk vocabulary: buy, sell, shares, limit, market, day.';
 
 const LOOPBACK_NAMES = new Set(['localhost', 'localhost.localdomain']);
 
@@ -80,7 +92,8 @@ export function whisperConfig(env: NodeJS.ProcessEnv = process.env): WhisperConf
   const base = url.pathname.replace(/\/+$/, '');
   const inferenceUrl = `${url.origin}${base.endsWith('/inference') ? base : `${base}/inference`}`;
   const t = Number(env['WHISPER_TIMEOUT_MS']);
-  return { inferenceUrl, timeoutMs: Number.isFinite(t) && t > 0 ? Math.min(t, 60_000) : DEFAULT_WHISPER_TIMEOUT_MS };
+  const prompt = env['WHISPER_PROMPT']?.trim() || DEFAULT_WHISPER_PROMPT;
+  return { inferenceUrl, timeoutMs: Number.isFinite(t) && t > 0 ? Math.min(t, 60_000) : DEFAULT_WHISPER_TIMEOUT_MS, prompt };
 }
 
 const EXTENSION: Record<string, string> = { 'audio/wav': 'wav', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
@@ -95,6 +108,7 @@ export async function transcribe(audio: Buffer, mimeType: string, cfg: WhisperCo
   form.append('file', new Blob([audio], { type: mimeType }), `clip.${EXTENSION[mimeType] ?? 'wav'}`);
   form.append('response_format', 'json');
   form.append('temperature', '0.0');
+  form.append('prompt', cfg.prompt);
 
   let res: Response;
   try {

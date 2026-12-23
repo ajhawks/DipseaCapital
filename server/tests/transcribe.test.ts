@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { createApp } from '../src/app.js';
 import { MAX_AUDIO_BYTES } from '../src/routes/transcribe.js';
 import { createSession } from '../src/services/auth/sessions.js';
-import { cleanTranscript, isPrivateAddress, wavDurationMs, whisperConfig } from '../src/services/stt/whisper.js';
+import { cleanTranscript, DEFAULT_WHISPER_PROMPT, isPrivateAddress, wavDurationMs, whisperConfig } from '../src/services/stt/whisper.js';
 import type { Store } from '../src/services/store/store.js';
 import { FakeWhisper, toneWav } from './helpers/fakeWhisper.js';
 import { closeStores, freshStore } from './helpers/store.js';
@@ -82,6 +82,7 @@ describe('POST /api/transcribe', () => {
     expect(clip?.bytes.equals(wav)).toBe(true);
     expect(clip?.mimeType).toBe('audio/wav');
     expect(clip?.fields['response_format']).toBe('json');
+    expect(clip?.fields['prompt']).toBe(DEFAULT_WHISPER_PROMPT);
   });
 
   it('requires a signed-in session', async () => {
@@ -289,6 +290,12 @@ describe('whisperConfig host check', () => {
 
   it('is undefined when WHISPER_URL is unset', () => {
     expect(whisperConfig({})).toBeUndefined();
+  });
+
+  it('uses the vocabulary-only prompt by default and WHISPER_PROMPT when set', () => {
+    expect(cfg('http://127.0.0.1:8178')?.prompt).toBe(DEFAULT_WHISPER_PROMPT);
+    expect(DEFAULT_WHISPER_PROMPT).not.toMatch(/\d/); // vocabulary only, no example orders
+    expect(cfg('http://127.0.0.1:8178', { WHISPER_PROMPT: 'custom words' })?.prompt).toBe('custom words');
   });
 
   it.each([

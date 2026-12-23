@@ -123,9 +123,26 @@ The tests never need the real binary or a model:
   `e2e/fixtures/make-order-clip.mjs` (no real voice). `/api/transcribe` is mocked;
   the tests check the browser really posts a 16 kHz mono WAV with signal in it.
 
+## Vocabulary hint (`WHISPER_PROMPT`)
+
+Every clip is sent with a short vocabulary-only prompt
+(`Trading desk vocabulary: buy, sell, shares, limit, market, day.`). Measured on
+2026-12-22 with `ggml-base.en` and macOS `say` clips: without it, 0 of 5 sides
+came out right ("by 100 shares…", "Cell 500 TSLA…"); with it, 6 of 6. Silence
+gave `[BLANK_AUDIO]` and noise a bracketed sound description (both stripped), so
+the prompt did not leak into transcripts. Keep it vocabulary only: never put
+example orders in it. Override with `WHISPER_PROMPT` if needed.
+
+Real end-to-end (whisper → parser) on six synthetic clips: about 100–165 ms per
+clip for whisper; 4 drafted correctly on the rule path, 1 via the local model
+(~2 s), "Nvidia" heard as "and video" (→ symbol clarification, nothing guessed),
+"good for the day" refused as an unsupported phrase (parser gap, logged).
+
 ## Not done yet / open questions
 
-- **Hosting.** Voice works locally only. On Render, whisper.cpp would have to run
+- **Hosting. Decided 2026-12-22 (owner): voice stays local only.** No paid,
+  memory-hungry whisper service on Render; on the hosted app the mic reports
+  "voice unavailable" and typed entry works. (Previous note kept for reference:) On Render, whisper.cpp would have to run
   as a private service (not a public web service) in the same region, with
   `WHISPER_URL` set to its internal address and the host name added to
   `WHISPER_ALLOWED_HOSTS`. That needs a decision on instance size (CPU-only
