@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import type {
   ApiError,
-  Clarification,
   OrderFields,
   ParsedOrder,
   ParseRequest,
@@ -10,8 +9,7 @@ import type {
 import { parseRateLimiter } from '../middleware/rateLimiter.js';
 import { sha256 } from '../services/audit/chain.js';
 import { createDrafts } from '../services/drafts/draftService.js';
-import { ParseError, parseTranscript } from '../services/parser/index.js';
-import { coreScopeRefusal, parseUtterance, ParserUnavailableError, type ParseOutcome } from '../services/parser/pipeline.js';
+import { parseUtterance, ParserUnavailableError, type ParseOutcome } from '../services/parser/index.js';
 import { getStore } from '../services/store/store.js';
 
 const router = Router();
@@ -39,22 +37,6 @@ function toFields(parsed: ParsedOrder): OrderFields {
   return fields;
 }
 
-// Legacy rigid parser, used while ENABLE_NLP is off (removed in S2.4).
-function regexOutcome(transcript: string): ParseOutcome {
-  const refusal = coreScopeRefusal(transcript);
-  if (refusal) return { kind: 'refusal', refusal, path: 'rule' };
-  try {
-    return { kind: 'order', order: parseTranscript(transcript), path: 'rule' };
-  } catch (err) {
-    if (!(err instanceof ParseError)) throw err;
-    if (err.code === 'PARSE_FAILED') return { kind: 'refusal', refusal: { code: 'PARSE_FAILED', message: err.message }, path: 'rule' };
-    const c: Clarification = { code: err.code, message: err.message };
-    if (err.missingFields) c.missingFields = err.missingFields.map(String);
-    if (err.candidates) c.candidates = err.candidates;
-    return { kind: 'clarification', clarification: c, path: 'rule' };
-  }
-}
-
 router.post('/', parseRateLimiter, async (req, res, next): Promise<void> => {
   const userId = req.userId as string;
 
@@ -74,7 +56,7 @@ router.post('/', parseRateLimiter, async (req, res, next): Promise<void> => {
 
     let outcome: ParseOutcome;
     try {
-      outcome = process.env['ENABLE_NLP'] === 'true' ? await parseUtterance(transcript, symbolOverride) : regexOutcome(transcript);
+      outcome = await parseUtterance(transcript, symbolOverride);
     } catch (err) {
       if (!(err instanceof ParserUnavailableError)) throw err;
       // The approved local model is down: fail safely, never fall back to another provider.
@@ -84,9 +66,11 @@ router.post('/', parseRateLimiter, async (req, res, next): Promise<void> => {
     }
 
     if (outcome.kind === 'refusal') {
-      const { refusal } = outcome;
+      const { refusal, audit } = outcome;
       response.refusals.push(refusal);
-      await store.transaction((tx) => tx.audit({ userId, event: 'PARSE_REFUSAL', data: { code: refusal.code, path: outcome.path } }));
+      await store.transaction((tx) =>
+        tx.audit({ userId, event: 'PARSE_REFUSAL', data: { code: refusal.code, path: outcome.path, ...(audit ?? {}) } }),
+      );
       res.json(response);
       return;
     }

@@ -15,6 +15,7 @@ npm run eval                                   # dev split (default)
 npm run eval -- --split heldout                # final-report split
 npm run eval -- --category correction --verbose
 npm run eval -- --limit 20 --no-save           # quick smoke test
+npm run eval -- --force-llm                    # LLM on every case (measures the model step alone)
 LLM_MODEL=qwen2.5:7b npm run eval              # compare another model
 npm run eval:generate                          # regenerate generated.jsonl
 ```

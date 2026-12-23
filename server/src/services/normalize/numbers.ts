@@ -156,6 +156,14 @@ export function normalizeNumbers(tokens: readonly string[]): string[] {
         digits = String(Math.round(Number(digits) * scale));
         i++;
       }
+      // "95 dollars" / "95 bucks" is a price.
+      const unit = lower(tokens[i + 1]);
+      if (unit === 'dollars' || unit === 'dollar' || unit === 'bucks') {
+        if (!PRICE_CUES.has(lower(out.at(-1))) && out.at(-1) !== 'at') out.push('at');
+        out.push(digits);
+        i += 2;
+        continue;
+      }
       out.push(digits);
       i++;
       continue;

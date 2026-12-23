@@ -41,6 +41,8 @@ const onlyCategory = flag('category') as Category | undefined;
 const limit = flag('limit') ? Number(flag('limit')) : Infinity;
 const verbose = args.includes('--verbose');
 const save = !args.includes('--no-save');
+/** Call the LLM on every case (skip the fast path) to measure the model step alone. */
+const forceLlm = args.includes('--force-llm');
 
 // ── load cases ────────────────────────────────────────────────────────────────
 
@@ -127,7 +129,7 @@ function grade(c: EvalCase, got: Outcome): Pick<CaseResult, 'pass' | 'fields' | 
 
 async function run(transcript: string): Promise<Outcome> {
   try {
-    const out = await parseUtterance(transcript);
+    const out = await parseUtterance(transcript, undefined, { forceLlm });
     const extra = { path: out.path, ...('malformed' in out && out.malformed ? { malformed: true } : {}) };
     if (out.kind === 'order') return { kind: 'order', order: out.order, ...extra };
     if (out.kind === 'refusal') {
@@ -245,7 +247,7 @@ const dirty = sha('git status --porcelain') !== '';
 
 const model = process.env['LLM_MODEL'] ?? 'llama3.1:8b';
 console.log(
-  `Eval: ${cases.length} cases · split=${split}${onlyCategory ? ` · category=${onlyCategory}` : ''} · model=${model}`,
+  `Eval: ${cases.length} cases · split=${split}${onlyCategory ? ` · category=${onlyCategory}` : ''} · model=${model}${forceLlm ? ' · force-llm' : ''}`,
 );
 
 // Warm-up: the first call loads the model into memory (seconds). Excluding it
@@ -304,7 +306,7 @@ if (save) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const resultsDir = here('./results/');
   mkdirSync(resultsDir, { recursive: true });
-  const file = `${resultsDir}${stamp}_${model.replace(/[^a-z0-9.]+/gi, '-')}_${split}.json`;
+  const file = `${resultsDir}${stamp}_${model.replace(/[^a-z0-9.]+/gi, '-')}_${split}${forceLlm ? '_force-llm' : ''}.json`;
   writeFileSync(
     file,
     JSON.stringify(
@@ -314,6 +316,7 @@ if (save) {
         baseUrl: process.env['LLM_BASE_URL'] ?? 'http://localhost:11434/v1',
         split,
         category: onlyCategory ?? null,
+        forceLlm,
         gitSha,
         dirty,
         nlpSourceHash: nlpHash,

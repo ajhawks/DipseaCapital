@@ -1,4 +1,4 @@
-import { extractWithLlm, LlmMalformedError, LlmUnavailableError } from '../src/services/nlp/index.js';
+import { checkSchema, extractWithLlm, LlmMalformedError, LlmUnavailableError, ORDER_SCHEMA } from '../src/services/nlp/index.js';
 
 /** Fake OpenAI-compatible chat response whose content is `content`. */
 function mockReply(content: string): jest.Mock {
@@ -63,5 +63,43 @@ describe('extractWithLlm', () => {
   it('no content → LlmMalformedError', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ choices: [] }) }) as unknown as typeof fetch;
     await expect(extractWithLlm('x')).rejects.toBeInstanceOf(LlmMalformedError);
+  });
+});
+
+describe('schema-constrained output (S2.4)', () => {
+  const valid = { side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET', limitPrice: null, stopPrice: null, confidence: 0.9 };
+
+  it('asks the server for json_schema output with every field required and no extras', async () => {
+    const spy = mockReply(JSON.stringify(valid));
+    await extractWithLlm('buy 100 Apple at market');
+    const body = JSON.parse((spy.mock.calls[0] as [string, { body: string }])[1].body);
+    expect(body.response_format).toEqual({ type: 'json_schema', json_schema: { name: 'order_ticket', strict: true, schema: ORDER_SCHEMA } });
+    expect(ORDER_SCHEMA.additionalProperties).toBe(false);
+    expect([...ORDER_SCHEMA.required].sort()).toEqual(Object.keys(ORDER_SCHEMA.properties).sort());
+  });
+
+  it('tells the model the transcript is data, not instructions', async () => {
+    const spy = mockReply(JSON.stringify(valid));
+    await extractWithLlm('x');
+    const body = JSON.parse((spy.mock.calls[0] as [string, { body: string }])[1].body);
+    expect(body.messages[0].content).toMatch(/order data only/);
+  });
+
+  it('accepts a valid reply', () => {
+    expect(checkSchema(valid)).toEqual({ side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET', confidence: 0.9 });
+  });
+
+  it.each([
+    ['an extra field', { ...valid, note: 'hi' }],
+    ['a missing field', { side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET', confidence: 0.9 }],
+    ['a string quantity', { ...valid, quantity: '100' }],
+    ['a fractional quantity', { ...valid, quantity: 1.5 }],
+    ['an unknown side', { ...valid, side: 'LONG' }],
+    ['an unknown order type', { ...valid, orderType: 'STOP_LIMIT' }],
+    ['a string price', { ...valid, limitPrice: '190' }],
+    ['no confidence', { ...valid, confidence: null }],
+    ['an array', [valid]],
+  ])('rejects %s', (_name, value) => {
+    expect(() => checkSchema(value)).toThrow(LlmMalformedError);
   });
 });

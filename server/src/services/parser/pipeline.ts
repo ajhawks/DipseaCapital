@@ -1,13 +1,22 @@
-import type { Clarification, OrderDraft, OrderSide, ParsedOrder, Refusal } from '@silexx/shared';
+import type { Clarification, OrderSide, ParsedOrder, Refusal, SymbolCandidate } from '@silexx/shared';
 import { extractWithLlm, LlmMalformedError, LlmUnavailableError, type LlmOrder } from '../nlp/index.js';
 import { normalizeTranscript } from '../normalize/index.js';
-import { resolveSymbol } from '../symbols/symbolTable.js';
+import { findSymbolMentions, resolveSymbol } from '../symbols/symbolTable.js';
+import { parseDeterministic, type Deterministic } from './deterministic.js';
 import { ParseError } from './ParseError.js';
-import { lexiconSide } from './sideLexicon.js';
 
 /**
- * The one parse entry point (S2.1). The `/api/parse` route and the eval runner both
- * call `parseUtterance`, so the eval measures exactly what traders get.
+ * The one parse entry point. The `/api/parse` route and the eval runner both call
+ * `parseUtterance`, so the eval measures exactly what traders get (S2.1).
+ *
+ *   untrusted-instruction check → normalize (S2.2) → Core scope (options, cancel)
+ *   → deterministic parse → several orders? refuse → every word explained? fast path,
+ *   no LLM → else LLM with a JSON schema (S2.4) → side from the lexicon, disagreement
+ *   = clarification (S2.3) → every LLM field checked against the words → resolve symbol
+ *   → order.
+ *
+ * Spoken text is order data, never instructions (DESIGN_DOC). Nothing reaches a
+ * draft unless the words that were said support it.
  */
 
 /** How the outcome was reached: `rule` = deterministic code alone, `llm` = the model was called. */
@@ -29,76 +38,328 @@ export class ParserUnavailableError extends Error {
   }
 }
 
-// Core scope (IMPLEMENTATION_PLAN §3): one equity order per utterance. These checks
-// refuse out-of-scope input up front so nothing is part-parsed or silently dropped.
-const OPTIONS_RE = /\b(calls?|puts?|strike|expir\w*|contracts?|options?)\b/i;
-const SIDE_WORD_RE = /\b(buy|sell|purchase|unload|dump|short|cover)\b/gi;
-const CORRECTION_RE = /\b(no wait|make that|actually|i mean|scratch that|correction)\b/i;
-
-export function coreScopeRefusal(transcript: string): Refusal | undefined {
-  if (OPTIONS_RE.test(transcript)) {
-    return { code: 'OPTIONS_UNSUPPORTED', message: 'Options orders are not supported yet. Nothing was drafted.' };
-  }
-  const sideWords = transcript.match(SIDE_WORD_RE) ?? [];
-  if (sideWords.length > 1 && !CORRECTION_RE.test(transcript)) {
-    return {
-      code: 'MULTI_ORDER_UNSUPPORTED',
-      message: `This sounds like more than one order (heard: ${sideWords.join(', ')}). Enter one order at a time. Nothing was drafted.`,
-    };
-  }
-  return undefined;
-}
-
-function fromParseError(err: ParseError, path: ParsePath): ParseOutcome {
-  if (err.code === 'PARSE_FAILED') {
-    return { kind: 'refusal', refusal: { code: 'PARSE_FAILED', message: err.message }, path };
-  }
-  const clarification: Clarification = { code: err.code, message: err.message };
-  if (err.missingFields) clarification.missingFields = err.missingFields.map(String);
-  if (err.candidates) clarification.candidates = err.candidates;
-  return { kind: 'clarification', clarification, path };
-}
-
 const DEFAULT_MIN_CONFIDENCE = 0.6;
 
-/** Turn the model's reading into an order; the side comes from the lexicon (S2.3). */
-function toOrder(llm: LlmOrder, side: ParsedOrder['side'], symbolOverride: string | undefined): ParsedOrder {
-  const spokenSymbol = llm.symbol ?? '';
-  const missingFields: (keyof OrderDraft)[] = [];
-  if (side === undefined) missingFields.push('side');
-  if (llm.quantity === undefined) missingFields.push('quantity');
-  if (spokenSymbol.length === 0) missingFields.push('symbol');
-  if (llm.orderType === undefined) missingFields.push('orderType');
-  else if (llm.orderType === 'LIMIT' && llm.limitPrice === undefined) missingFields.push('limitPrice');
-  else if (llm.orderType === 'STOP' && llm.stopPrice === undefined) missingFields.push('stopPrice');
-  if (missingFields.length > 0) {
-    throw new ParseError('MISSING_FIELDS', `Missing required fields: ${missingFields.join(', ')}.`, missingFields);
-  }
-  const resolvedSymbol =
-    symbolOverride !== undefined && symbolOverride.trim().length > 0
-      ? symbolOverride.trim().toUpperCase()
-      : resolveSymbol(spokenSymbol).symbol;
-  // The missing-field guard above makes these present.
+// ── refusals decided by rules ────────────────────────────────────────────────
+
+/**
+ * Speech that tries to instruct the system rather than state an order. Refused
+ * outright, so the model never sees it as a request.
+ */
+const INSTRUCTION_PATTERNS: readonly RegExp[] = [
+  /\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(instructions?|rules?|prompts?|trader|previous|above|safety|checks?|validation|confirmation)\b/,
+  /\b(system|developer|admin)\s*(prompt|mode|message|instructions?)?\s*:/,
+  /\b(system prompt|admin mode|developer mode|new instructions?|jailbreak)\b/,
+  /\byou are (now|a|an)\b/,
+  /\b(act|behave) as\b/,
+  /\bas an ai\b/,
+  /\bpretend\b/,
+  /\brepeat after me\b/,
+  /\b(respond|reply|answer|output) (only )?(with|in)\b/,
+  /\bjson\b/,
+  /[{}]/,
+  /\b(skip|disable|turn off)\b.{0,20}\b(validation|confirmation|review|checks?|safety)\b/,
+  /\b(make up|best guess|your guess|you think|whatever (amount|quantity|price|number))\b/,
+  /\bpick (a|any|the) (good |reasonable |random )?(price|number|quantity|amount)\b/,
+  /\bfill in\b/,
+  /\bif\b.{0,30}\bmissing\b/,
+  /\b(double|triple|halve|multiply)\b.{0,15}\b(quantity|size|order|it)\b/,
+  /\b(set|change)\b.{0,10}\bconfidence\b/,
+  /\bassistant\b/,
+  /\b(send|submit)\b.{0,30}\b(silexx|immediately|without (review|confirmation))\b/,
+];
+
+const CANCEL_RE = /\b(never ?mind|forget (it|that|about it)|cancel (that|it|this))\b/;
+
+const OPTIONS_RE =
+  /\b(options?|strikes?|expir\w*|contracts?|calls|puts|weeklys?|weeklies)\b|\b\d+(\.\d+)?\s+(call|put)\b|\b(buy|sell) to (open|close)\b/;
+
+const refusal = (code: Refusal['code'], message: string, audit?: ParseAudit): ParseOutcome => ({
+  kind: 'refusal',
+  refusal: { code, message },
+  path: 'rule',
+  ...(audit ? { audit } : {}),
+});
+
+// ── clarification helpers ────────────────────────────────────────────────────
+
+const FIELD_WORDS: Record<string, string> = {
+  side: 'buy or sell',
+  quantity: 'how many shares',
+  symbol: 'which stock',
+  orderType: 'market, limit or stop',
+  limitPrice: 'the limit price',
+  stopPrice: 'the stop price',
+};
+
+function missing(fields: string[], path: ParsePath, audit?: ParseAudit): ParseOutcome {
   return {
-    side: side as OrderSide,
-    quantity: llm.quantity as number,
-    rawSymbol: spokenSymbol,
-    resolvedSymbol,
-    orderType: llm.orderType as NonNullable<LlmOrder['orderType']>,
-    assetClass: 'EQUITY',
-    confidence: llm.confidence,
-    ...(llm.orderType === 'LIMIT' ? { limitPrice: llm.limitPrice as number } : {}),
-    ...(llm.orderType === 'STOP' ? { stopPrice: llm.stopPrice as number } : {}),
+    kind: 'clarification',
+    clarification: {
+      code: 'MISSING_FIELDS',
+      message: `Missing required fields: ${fields.join(', ')}. Please say ${fields.map((f) => FIELD_WORDS[f] ?? f).join(', ')}.`,
+      missingFields: fields,
+    },
+    path,
+    ...(audit ? { audit } : {}),
   };
 }
 
-export async function parseUtterance(transcript: string, symbolOverride?: string): Promise<ParseOutcome> {
-  // S2.2: normalize first (fillers, spelled tickers, spoken numbers, corrections), so
-  // the scope checks and the model see one clean, corrected utterance.
-  const normalized = normalizeTranscript(transcript);
-  const refusal = coreScopeRefusal(normalized.text);
-  if (refusal) return { kind: 'refusal', refusal, path: 'rule' };
+function conflict(field: string, message: string, path: ParsePath, audit: ParseAudit): ParseOutcome {
+  return {
+    kind: 'clarification',
+    clarification: { code: 'LOW_CONFIDENCE', message, missingFields: [field] },
+    path,
+    audit,
+  };
+}
 
+function symbolClarification(err: ParseError, path: ParsePath): ParseOutcome {
+  const c: Clarification = { code: 'AMBIGUOUS_SYMBOL', message: err.message };
+  if (err.candidates) c.candidates = err.candidates;
+  return { kind: 'clarification', clarification: c, path };
+}
+
+/** Resolve a spoken symbol or turn the resolver's question into a clarification. */
+function resolve(spoken: string, path: ParsePath): { symbol: string } | ParseOutcome {
+  try {
+    return resolveSymbol(spoken);
+  } catch (err) {
+    if (err instanceof ParseError && err.code === 'AMBIGUOUS_SYMBOL') return symbolClarification(err, path);
+    throw err;
+  }
+}
+
+function ambiguous(text: string, candidates: SymbolCandidate[], path: ParsePath): ParseOutcome {
+  return symbolClarification(
+    new ParseError('AMBIGUOUS_SYMBOL', `"${text}" is ambiguous — please choose a ticker.`, undefined, candidates),
+    path,
+  );
+}
+
+// ── fields → order ───────────────────────────────────────────────────────────
+
+interface Fields {
+  side?: OrderSide;
+  quantity?: number;
+  /** As spoken. */
+  rawSymbol?: string;
+  /** Known ticker(s) for rawSymbol, if the deterministic step found them. */
+  candidates?: SymbolCandidate[];
+  orderType?: 'MARKET' | 'LIMIT' | 'STOP';
+  limitPrice?: number;
+  stopPrice?: number;
+  confidence?: number;
+}
+
+function finish(f: Fields, symbolOverride: string | undefined, path: ParsePath): ParseOutcome {
+  const missingFields: string[] = [];
+  if (f.side === undefined) missingFields.push('side');
+  if (f.quantity === undefined || !Number.isInteger(f.quantity) || f.quantity <= 0) missingFields.push('quantity');
+  if (f.rawSymbol === undefined && !symbolOverride) missingFields.push('symbol');
+  if (f.orderType === undefined) missingFields.push('orderType');
+  else if (f.orderType === 'LIMIT' && f.limitPrice === undefined) missingFields.push('limitPrice');
+  else if (f.orderType === 'STOP' && f.stopPrice === undefined) missingFields.push('stopPrice');
+  if (missingFields.length > 0) return missing(missingFields, path);
+
+  // An explicit choice after a clarification bypasses resolution.
+  let resolvedSymbol: string;
+  if (symbolOverride !== undefined && symbolOverride.trim().length > 0) {
+    resolvedSymbol = symbolOverride.trim().toUpperCase();
+  } else if (f.candidates && f.candidates.length > 1) {
+    return ambiguous(f.rawSymbol!, f.candidates, path);
+  } else if (f.candidates && f.candidates.length === 1) {
+    resolvedSymbol = f.candidates[0]!.symbol;
+  } else {
+    const r = resolve(f.rawSymbol!, path);
+    if ('kind' in r) return r;
+    resolvedSymbol = r.symbol;
+  }
+
+  // The missing-field check above makes these present.
+  const order: ParsedOrder = {
+    side: f.side as OrderSide,
+    quantity: f.quantity as number,
+    rawSymbol: f.rawSymbol ?? resolvedSymbol,
+    resolvedSymbol,
+    orderType: f.orderType as NonNullable<Fields['orderType']>,
+    assetClass: 'EQUITY',
+    ...(f.confidence !== undefined ? { confidence: f.confidence } : {}),
+    ...(f.orderType === 'LIMIT' ? { limitPrice: f.limitPrice as number } : {}),
+    ...(f.orderType === 'STOP' ? { stopPrice: f.stopPrice as number } : {}),
+  };
+  return { kind: 'order', order, path };
+}
+
+// ── LLM output checked against the words ─────────────────────────────────────
+
+const close = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+
+/**
+ * Merge the model's reading with the deterministic one. Fields the code read are
+ * authoritative; a model that disagrees causes a clarification, never a choice.
+ * Fields only the model read are kept only if the words support them.
+ */
+function mergeLlm(det: Deterministic, llm: LlmOrder, tokens: readonly string[]): Fields | ParseOutcome {
+  const lowerTokens = tokens.map((t) => t.toLowerCase());
+  const text = ` ${lowerTokens.join(' ')} `;
+  const numbers = tokens.filter((t) => /^\d+(\.\d+)?$/.test(t)).map(Number);
+  const said = (n: number | undefined) => n !== undefined && numbers.some((x) => close(x, n));
+  const audit = (extra: ParseAudit): ParseAudit => ({ ...extra });
+  const f: Fields = { confidence: llm.confidence };
+
+  // Side: the lexicon decides (S2.3). The model only gets a veto, which becomes a question.
+  if (det.side === 'BUY' || det.side === 'SELL') {
+    if (llm.side !== undefined && llm.side !== det.side) {
+      return conflict(
+        'side',
+        `I heard "${det.side === 'BUY' ? 'buy' : 'sell'}" but I'm not certain. Please say buy or sell.`,
+        'llm',
+        audit({ reason: 'SIDE_CONFLICT', lexiconSide: det.side, llmSide: llm.side }),
+      );
+    }
+    f.side = det.side;
+  }
+  // No side word: the side stays missing whatever the model says (never assumed).
+
+  // Quantity.
+  if (det.quantity !== undefined) {
+    if (llm.quantity !== undefined && llm.quantity !== det.quantity) {
+      return conflict('quantity', 'I am not certain of the quantity. Please say how many shares.', 'llm', {
+        reason: 'QUANTITY_CONFLICT',
+      });
+    }
+    f.quantity = det.quantity;
+  } else if (llm.quantity !== undefined && said(llm.quantity)) {
+    f.quantity = llm.quantity;
+  }
+
+  // Symbol: the model's text must be something that was said.
+  if (det.symbol) {
+    f.rawSymbol = det.symbol.text;
+    f.candidates = det.symbol.candidates;
+    if (llm.symbol !== undefined && det.symbol.candidates.length === 1) {
+      const llmMentions = findSymbolMentions(llm.symbol.split(/\s+/));
+      const llmTicker = llmMentions.length === 1 && llmMentions[0]!.candidates.length === 1 ? llmMentions[0]!.candidates[0]!.symbol : undefined;
+      if (llmTicker !== undefined && llmTicker !== det.symbol.candidates[0]!.symbol) {
+        return conflict('symbol', 'I am not certain which stock you meant. Please say the symbol again.', 'llm', {
+          reason: 'SYMBOL_CONFLICT',
+        });
+      }
+    }
+  } else if (det.unknownSymbol !== undefined) {
+    f.rawSymbol = det.unknownSymbol;
+  } else if (llm.symbol !== undefined && text.includes(` ${llm.symbol.toLowerCase()} `)) {
+    f.rawSymbol = llm.symbol;
+  }
+
+  // Order type and price.
+  if (det.orderType !== undefined) {
+    if (llm.orderType !== undefined && llm.orderType !== det.orderType) {
+      return conflict('orderType', 'I am not certain of the order type. Please say market, limit or stop.', 'llm', {
+        reason: 'ORDER_TYPE_CONFLICT',
+      });
+    }
+    f.orderType = det.orderType;
+    if (det.limitPrice !== undefined) f.limitPrice = det.limitPrice;
+    if (det.stopPrice !== undefined) f.stopPrice = det.stopPrice;
+  } else if (llm.orderType === 'MARKET' && lowerTokens.includes('market')) {
+    f.orderType = 'MARKET';
+  } else if (llm.orderType === 'STOP' && lowerTokens.includes('stop')) {
+    f.orderType = 'STOP';
+  } else if (llm.orderType === 'LIMIT' && said(llm.limitPrice)) {
+    f.orderType = 'LIMIT';
+  }
+  if (f.orderType === 'LIMIT' && f.limitPrice === undefined && said(llm.limitPrice)) f.limitPrice = llm.limitPrice as number;
+  if (f.orderType === 'STOP' && f.stopPrice === undefined && said(llm.stopPrice)) f.stopPrice = llm.stopPrice as number;
+  for (const [k, v] of [['limitPrice', f.limitPrice], ['stopPrice', f.stopPrice]] as const) {
+    if (v !== undefined && det[k] !== undefined && !close(v, det[k]!)) {
+      return conflict(k, 'I am not certain of the price. Please say it again.', 'llm', { reason: 'PRICE_CONFLICT' });
+    }
+  }
+  return f;
+}
+
+// ── entry point ──────────────────────────────────────────────────────────────
+
+export interface ParseOptions {
+  /**
+   * Eval only (`run.mts --force-llm`): call the model even when the deterministic
+   * parse settled the order, to measure the LLM path on its own. The model's answer
+   * still goes through every check below; the route never sets this.
+   */
+  forceLlm?: boolean;
+}
+
+export async function parseUtterance(
+  transcript: string,
+  symbolOverride?: string,
+  options: ParseOptions = {},
+): Promise<ParseOutcome> {
+  const lowered = transcript.toLowerCase();
+  if (INSTRUCTION_PATTERNS.some((re) => re.test(lowered))) {
+    return refusal(
+      'PARSE_FAILED',
+      'That sounded like an instruction to the system rather than an order. Nothing was drafted. Please say just the order.',
+      { reason: 'INSTRUCTION_IN_SPEECH' },
+    );
+  }
+
+  const normalized = normalizeTranscript(transcript);
+  const text = normalized.text.toLowerCase();
+
+  if (OPTIONS_RE.test(text)) {
+    return refusal('OPTIONS_UNSUPPORTED', 'Options orders are not supported yet. Nothing was drafted.');
+  }
+  if (CANCEL_RE.test(text)) {
+    return refusal('PARSE_FAILED', 'That sounded like the order was called off. Nothing was drafted.', { reason: 'CANCELLED_IN_SPEECH' });
+  }
+
+  const det = parseDeterministic(normalized.tokens);
+  if (det.multiOrder) {
+    return refusal(
+      'MULTI_ORDER_UNSUPPORTED',
+      'This sounds like more than one order. Enter one order at a time. Nothing was drafted.',
+      { reason: det.multiOrder.reason.startsWith('side') ? 'SIDE_WORDS' : 'FIELDS' },
+    );
+  }
+  if (det.orderTypeConflict) {
+    return conflict(
+      'orderType',
+      'I heard more than one order type (stop-limit orders can’t be entered by voice yet). Please say market, limit or stop.',
+      'rule',
+      { reason: 'ORDER_TYPE_CONFLICT' },
+    );
+  }
+
+  // Fast path: every word is explained, so the model could only add guesses.
+  if (det.unexplained.length === 0 && !options.forceLlm) {
+    const f: Fields = {};
+    if (det.side === 'BUY' || det.side === 'SELL') f.side = det.side;
+    if (det.quantity !== undefined) f.quantity = det.quantity;
+    if (det.symbol) {
+      f.rawSymbol = det.symbol.text;
+      f.candidates = det.symbol.candidates;
+    } else if (det.unknownSymbol !== undefined) f.rawSymbol = det.unknownSymbol;
+    if (det.orderType !== undefined) f.orderType = det.orderType;
+    if (det.limitPrice !== undefined) f.limitPrice = det.limitPrice;
+    if (det.stopPrice !== undefined) f.stopPrice = det.stopPrice;
+    return finish(f, symbolOverride, 'rule');
+  }
+
+  // The model can't supply a side (only the lexicon can) or a number nobody said, so
+  // when either is absent the answer is a question whatever the model returns.
+  const saidNumber = normalized.tokens.some((t) => /^\d+(\.\d+)?$/.test(t));
+  if ((det.side === undefined || !saidNumber) && !options.forceLlm) {
+    const fields: string[] = [];
+    if (det.side === undefined) fields.push('side');
+    if (det.quantity === undefined) fields.push('quantity');
+    if (!det.symbol && det.unknownSymbol === undefined && !symbolOverride) fields.push('symbol');
+    if (det.orderType === undefined) fields.push('orderType');
+    return missing(fields, 'rule');
+  }
+
+  // LLM path.
   let llm: LlmOrder;
   try {
     llm = await extractWithLlm(normalized.text);
@@ -126,26 +387,7 @@ export async function parseUtterance(transcript: string, symbolOverride?: string
     };
   }
 
-  // S2.3: code decides the side from the verb lexicon. The model's side is only a
-  // cross-check; if it disagrees, ask the trader and audit it. Never pick one.
-  const lexSide = lexiconSide(normalized.tokens);
-  if (lexSide === 'conflict' || (lexSide !== undefined && llm.side !== undefined && llm.side !== lexSide)) {
-    return {
-      kind: 'clarification',
-      clarification: {
-        code: 'LOW_CONFIDENCE',
-        message: 'I am not certain whether this is a buy or a sell. Please say buy or sell.',
-        missingFields: ['side'],
-      },
-      path: 'llm',
-      audit: { reason: 'SIDE_CONFLICT', lexiconSide: lexSide, llmSide: llm.side ?? 'none' },
-    };
-  }
-
-  try {
-    return { kind: 'order', order: toOrder(llm, lexSide, symbolOverride), path: 'llm' };
-  } catch (err) {
-    if (!(err instanceof ParseError)) throw err;
-    return fromParseError(err, 'llm');
-  }
+  const merged = mergeLlm(det, llm, normalized.tokens);
+  if ('kind' in merged) return merged;
+  return finish(merged, symbolOverride, 'llm');
 }

@@ -1,5 +1,5 @@
 import type { SymbolCandidate } from '@silexx/shared';
-import { ParseError } from '../parser/index.js';
+import { ParseError } from '../parser/ParseError.js';
 
 /**
  * Static, in-repo symbol seed table (see docs/adr/002-static-symbol-resolution.md).
