@@ -38,6 +38,13 @@ tested against a docs-faithful stub and stays locked (new S5.2a). New tasks S1.7
 (Postgres port) and S3.8 (UI variants). The working order is §6 "Revision 3 build
 sequence".
 
+**Revision 4 (2026-12-22, owner decision):** host on **Oracle Cloud Always Free**
+instead of Render, because it is free and voice must work hosted. D3b changes to
+"Oracle Always Free (Render kept as paid fallback)"; `render.yaml` and
+`docs/deploy-render.md` stay in the repo unchanged in behaviour. New task **S4.7**
+(Oracle Always Free deployment). New open owner decisions D12 (local LLM on the
+VM), D13 (hostname) and D14 (Pay-As-You-Go upgrade).
+
 ---
 
 ## 1. Assessment
@@ -125,7 +132,7 @@ Ordered by how much work they block. Code tasks that depend on them say so.
 | **D1** | Does Silexx have an official API/SDK that populates a draft ticket **without submitting**? Does it support idempotency keys, ticket lookup by ID or client key, and reading back ticket fields and status? | S5.2 → **pilot** and release | **Answered 2026-12-22:** `CreateOrder` with route `STAGE` holds the order unrouted; token login (1 h); 200 req/min; no documented idempotency key; order lookup exists. Certification access still missing, so S5.2 stays blocked and S5.2a is built against a stub. Original note: Ask Cboe now; it's the critical path. **If no such API exists, the product changes** (e.g. the app shows a structured ticket the trader keys in by hand). Decide that before Phase 3. The lookup/read-back answer sets how strong R-VERIFY can be |
 | **D2** | Speech recognition: self-hosted Whisper, or explicitly approve Web Speech (Google) for a pilot? | S3.6 (Core voice) | **Decided 2026-12-22:** self-hosted whisper.cpp. Until then, Core runs on manual text entry and Web Speech stays dev-only |
 | **D3a** | Storage engine | S1.2, S1.4, S1.5 (R-ATOMIC needs transactions) | **Decided 2026-12-22: PostgreSQL** (S1.7) (already proposed; one store for drafts, audit, settings, history). Runs in Docker locally regardless of hosting |
-| D3b | Hosting provider | S4.6 | **Decided 2026-12-22:** Render (Docker web service + Render Postgres, managed HTTPS) |
+| D3b | Hosting provider | S4.6, S4.7 | **Decided 2026-12-22 (Revision 4):** Oracle Always Free (Render kept as paid fallback). One Ampere A1 VM runs Caddy (HTTPS), the app, Postgres and whisper.cpp in Docker Compose. Was: Render (Docker web service + Render Postgres, managed HTTPS) |
 | **D4** | SSO provider (OIDC/SAML) and group → role mapping | S4.1, S4.2 | **Decided 2026-12-22:** Google OIDC (authorization code + PKCE), Workspace `hd` = `dipseacapital.com`, admin allowlist, then TOTP; no password login. Roles: `admin` flag only until S4.2 |
 | **D5** | Silexx-required fields: TIF values, account selection, short sale vs. sell, buy-to-cover, options open/close | S1.1 final schema, S5.2 | Model them now as optional typed fields; mark required after D1 |
 | **D6** | Transcript retention in audit (store text? hash only? N days?) | S1.5 schema | Store the transcript in the audit record with a separate retention class; never store audio |
@@ -134,6 +141,9 @@ Ordered by how much work they block. Code tasks that depend on them say so.
 | D9 | Eval acceptance criteria incl. per-category minimums | S2.8 gate | Start with the spec targets plus ≥90% per category and 0 trap hallucinations; ratchet upward |
 | D10 | Audit retention/archival, backup RPO/RTO, eval-audio consent | S4.6, S5.1 | Needed before the pilot, not before Phase 1 code |
 | D11 | Is a sandbox pilot enough, or must the pilot use production Silexx (traders manually submitting real orders)? | Pilot scope, S4.6 | Start in the Silexx sandbox / UAT; move to production after a clean sandbox period |
+| **D12** | May the local LLM (Ollama `llama3.1:8b`) run on the firm's Oracle VM? ADR 001 says the model runs locally only | S4.7 (`llm` profile) | **Open. Default OFF.** The compose `llm` profile and `ALLOW_INTERNAL_LLM=ollama` stay unused until the owner explicitly approves (and ADR 001 gets an update). Without it, the rule-based fast path drafts typical orders and the rest get "parsing service unavailable". On 2 ARM cores the 8B model would take several seconds per parse |
+| **D13** | Public hostname for the Oracle deploy (e.g. an `orders.dipseacapital.com` A record, or another domain) | S4.7 go-live | **Open.** Needs a DNS A record pointing at the VM's reserved public IP before Caddy can get a Let's Encrypt certificate |
+| **D14** | Upgrade the Oracle account to Pay-As-You-Go? | S4.7 | **Open; recommended.** Always Free resources stay free on PAYG, and Oracle doesn't reclaim "idle" Always Free VMs on paid accounts. Add a $1 budget alert |
 
 ---
 
@@ -638,6 +648,31 @@ job (build + smoke run), `docs/deploy-render.md`. Open: the owner creates the
 Blueprint and does the first hosted sign-in; check after first deploy that logged
 client IPs are real (one proxy hop assumed). Backups/restore drill, staging and
 D10 remain for the pilot.
+
+**S4.7 ⬜ [Core, added Revision 4] Oracle Always Free deployment.** After S4.6,
+D3b. One Ubuntu 24.04 ARM64 (Ampere A1) VM, sized for 2 OCPU / 12 GB (the free
+allowance may be smaller than the old 4/24). `deploy/oracle/docker-compose.yml`:
+Caddy (the only service with published ports; Let's Encrypt HTTPS, HSTS, request
+size limit, access logs without query strings), the app from the repo
+`Dockerfile` (native arm64), Postgres 16 (named volume, internal network),
+whisper.cpp `whisper-server` built from a pinned upstream tag (CPU-only, non-root,
+model mounted read-only, internal only), and Ollama under an `llm` profile that
+stays OFF until D12 is approved. Healthchecks, memory limits, log rotation,
+secrets only in `/opt/voe/.env` on the VM. The production safety checks apply to
+any hosted target (`DEPLOY_TARGET=oracle`), not just Render: no Silexx setting,
+`SILEXX_MODE=off`, `LLM_BASE_URL` unset/loopback or (only with
+`ALLOW_INTERNAL_LLM=ollama`) exactly the internal `ollama` service. VM scripts
+(`bootstrap.sh`, `deploy.sh`, `rollback.sh`, `backup.sh` + systemd timer,
+`restore.sh`, `fetch-model.sh`), CI validation of the compose file + shellcheck,
+and `docs/deploy-oracle.md` for the owner. Voice works hosted: audio goes from the
+browser to the firm's own VM over HTTPS and is never stored (INV-11). Nothing
+connects to Silexx.
+*Accept:* the full production stack runs locally on arm64 (Caddy `tls internal`):
+all services healthy, client + `/api/health` (HSTS) + `/api/auth/session` 401
+through Caddy, a real transcription through the internal whisper service, only
+Caddy's ports published, `backup.sh` → `restore.sh` into a fresh database with
+`audit:verify` ok; build, lint, jest (memory + Postgres) and Playwright green.
+Open owner steps: Oracle account + VM, DNS (D13), Google redirect URI, first admin.
 
 **S4.3 ⬜ [V1] Settings + history.** After S1.2, S4.1. Per-user defaults seeded from
 built-ins (seeding never overwrites saved values). Drafts snapshot the settings
