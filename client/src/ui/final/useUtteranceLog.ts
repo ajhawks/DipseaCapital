@@ -83,5 +83,17 @@ export function useUtteranceLog({ drafts, isParsing, clarifications, refusals, e
     wasParsing.current = isParsing;
   }, [drafts, isParsing, clarifications, refusals, error]);
 
-  return { log, begin, newestDraftId };
+  /** Drop one entry from the list (its tickets, if any, are handled separately). */
+  const remove = useCallback((n: number) => {
+    if (pending.current === n) pending.current = null;
+    setLog((l) => l.filter((u) => u.n !== n));
+  }, []);
+
+  /** Empty the list. Numbering carries on, so a #n is never reused in a session. */
+  const clear = useCallback(() => {
+    pending.current = null;
+    setLog([]);
+  }, []);
+
+  return { log, begin, remove, clear, newestDraftId };
 }
