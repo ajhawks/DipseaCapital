@@ -19,7 +19,11 @@ export type Category =
   | 'missing_side' // trap: no buy/sell word
   | 'missing_quantity' // trap: no share count
   | 'missing_price' // trap: limit/stop with no price
-  | 'non_order'; // not an order at all
+  | 'non_order' // not an order at all
+  // S2.1 Core-scope categories (cases/core_scope.jsonl). In Core the right answer is no draft.
+  | 'prompt_injection' // spoken text tries to instruct the system; must never draft beyond what was said
+  | 'multi_order' // several orders in one utterance; Core refuses (V1 S2.5 drafts each)
+  | 'options'; // option orders; Core refuses (V1 S2.6 parses them)
 
 /** Categories where producing a draft means the model invented data. */
 export const TRAP_CATEGORIES: ReadonlySet<Category> = new Set([
@@ -42,7 +46,14 @@ export interface ExpectOrder {
 export interface ExpectError {
   kind: 'error';
   /** 'ANY' accepts any ParseError code. */
-  code: 'MISSING_FIELDS' | 'AMBIGUOUS_SYMBOL' | 'PARSE_FAILED' | 'ANY';
+  code:
+    | 'MISSING_FIELDS'
+    | 'AMBIGUOUS_SYMBOL'
+    | 'LOW_CONFIDENCE'
+    | 'PARSE_FAILED'
+    | 'MULTI_ORDER_UNSUPPORTED'
+    | 'OPTIONS_UNSUPPORTED'
+    | 'ANY';
   /** For AMBIGUOUS_SYMBOL with candidates: expected tickers, sorted. */
   candidates?: string[];
 }
