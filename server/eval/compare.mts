@@ -18,6 +18,7 @@ interface ResultFile {
   split: string;
   gitSha: string;
   nlpSourceHash: string;
+  pipelineSourceHash?: string;
   results: { id: string; category: string; transcript: string; pass: boolean; reason?: string }[];
 }
 
@@ -53,7 +54,8 @@ function mcnemarExact(b: number, c: number): number {
 
 const acc = (rs: { pass: boolean }[]) => rate(rs.filter((r) => r.pass).length, rs.length);
 const describe = (f: ResultFile) =>
-  `${f.model} · ${f.split} · git ${f.gitSha} · nlp ${f.nlpSourceHash}`;
+  `${f.model} · ${f.split} · git ${f.gitSha} · nlp ${f.nlpSourceHash}` +
+  (f.pipelineSourceHash ? ` · pipeline ${f.pipelineSourceHash}` : '');
 
 console.log(`before: ${describe(before)}`);
 console.log(`after:  ${describe(after)}`);
