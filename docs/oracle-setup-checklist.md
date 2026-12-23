@@ -1,5 +1,9 @@
 # Oracle setup checklist (owner)
 
+> **2026-12-23:** Oracle's free servers were out of capacity, so for now the app
+> goes on Google Compute Engine with the free-trial credit: see
+> [gce-setup-checklist.md](gce-setup-checklist.md). Part 2 below is shared by both.
+
 Short version of [deploy-oracle.md](deploy-oracle.md); use that guide for
 troubleshooting. Never paste keys or passwords into chat: they go only into
 `/opt/voe/.env` on the server.

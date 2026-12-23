@@ -8,8 +8,10 @@
 #
 # CPU tuning: not GGML_NATIVE (its -mcpu=native detection breaks under Docker
 # Desktop on Apple silicon). On arm64 it targets ARMv8.2-A + dot product + fp16,
-# which both the Ampere A1 (Neoverse N1) and Apple M-series CPUs have. Other
-# architectures (CI's amd64) get ggml's portable defaults.
+# which both the Ampere A1 (Neoverse N1) and Apple M-series CPUs have. On x86-64
+# (GCE e2 machines, S4.8; CI) it enables AVX/AVX2/FMA/F16C, which every e2 CPU
+# (Intel Broadwell or newer, AMD EPYC) has; without them inference is several
+# times slower.
 ARG DEBIAN_IMAGE=debian:bookworm-slim
 
 FROM ${DEBIAN_IMAGE} AS build
@@ -25,6 +27,7 @@ RUN git clone --depth 1 --branch "${WHISPER_CPP_TAG}" https://github.com/ggml-or
 RUN set -eu; \
     arm=""; \
     if [ "$(uname -m)" = "aarch64" ]; then arm="-DGGML_CPU_ARM_ARCH=${GGML_CPU_ARM_ARCH}"; fi; \
+    if [ "$(uname -m)" = "x86_64" ]; then arm="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"; fi; \
     cmake -S . -B build \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_SHARED_LIBS=OFF \

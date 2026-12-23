@@ -76,7 +76,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=512
       PORT: "10000"
       # Turns on the hosted safety checks (server/src/deploy/productionConfig.ts).
-      DEPLOY_TARGET: oracle
+      DEPLOY_TARGET: ${DEPLOY_TARGET:-oracle}
       PUBLIC_URL: https://${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in /opt/voe/.env}
       # Exactly one proxy in front of the app: Caddy.
       TRUST_PROXY: "1"
