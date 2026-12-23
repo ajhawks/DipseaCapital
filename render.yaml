@@ -1,0 +1,64 @@
+# Render Blueprint (S4.6, Revision 3: D3b = Render).
+# One Docker web service (API + built client on one https origin) and one
+# Render Postgres database. Step-by-step: docs/deploy-render.md.
+#
+# Secrets are `sync: false`: Render asks for them when the Blueprint is first
+# created and keeps them only in the dashboard. Nothing secret is in this file.
+# There are no Silexx settings here on purpose: hosted = SILEXX_MODE=off, and the
+# server refuses to start on Render if any Silexx credential or host is set.
+
+services:
+  - type: web
+    name: voice-order-entry
+    runtime: docker
+    repo: https://github.com/ajhawks/DipseaCapital
+    branch: main
+    # Deploy each push to main, but only after GitHub CI checks pass.
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Region can't be changed later; keep it the same as the database's.
+    region: virginia
+    # No `plan`: Render's default paid instance (the free one has no shell for
+    # adding the first admin and sleeps when idle). Change it in the dashboard.
+    numInstances: 1
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # PUBLIC_URL and ALLOWED_ORIGINS default to Render's RENDER_EXTERNAL_URL
+      # (https://<service>.onrender.com). Set them here only for a custom domain.
+      # One proxy hop (Render's load balancer) in front of the app.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: voice-order-entry-db
+          property: connectionString
+      # The internal connection string stays on Render's private network.
+      - key: DATABASE_SSL
+        value: "false"
+      - key: ALLOWED_GOOGLE_DOMAIN
+        value: dipseacapital.com
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # Never connect to Silexx from hosting (standing constraint).
+      - key: SILEXX_MODE
+        value: "off"
+      # ADR 001: the language model runs locally only; hosted parsing uses the
+      # deterministic regex parser.
+      - key: ENABLE_NLP
+        value: "false"
+
+databases:
+  - name: voice-order-entry-db
+    databaseName: voe
+    user: voe
+    region: virginia
+    postgresMajorVersion: "16"
+    # Empty list = reachable only from Render's private network (no public access).
+    ipAllowList: []
