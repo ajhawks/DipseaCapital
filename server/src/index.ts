@@ -1,9 +1,13 @@
 import { config } from 'dotenv';
 config({ path: new URL('../../.env', import.meta.url).pathname });
 import { createApp } from './app.js';
+import { checkDeployConfig } from './deploy/startup.js';
 import { blockedReason, sweepInProgress } from './services/handoff/handoffService.js';
 import { silexxStartupSummary } from './services/handoff/silexx/index.js';
 import { getStore, MemoryStore, prepareStore } from './services/store/store.js';
+
+// Production: platform defaults, then refuse to start if critical config is missing.
+checkDeployConfig();
 
 const app = createApp();
 const PORT = process.env['PORT'] ? parseInt(process.env['PORT'], 10) : 3001;
@@ -36,17 +40,26 @@ const server = app.listen(PORT, () => {
   console.log(JSON.stringify({ event: 'server_start', port: PORT }));
 });
 
-// Graceful shutdown on SIGTERM (container orchestrators send this before killing)
-process.on('SIGTERM', () => {
+// Graceful shutdown (Render sends SIGTERM, then SIGKILL after 30 s): stop accepting
+// connections, let in-flight requests finish, close the database pool.
+let stopping = false;
+function shutdown(signal: NodeJS.Signals): void {
+  if (stopping) return;
+  stopping = true;
+  // Never outlive the platform's grace period; a stuck request must not block the stop.
+  setTimeout(() => process.exit(1), 20_000).unref();
   server.close(() => {
     void getStore()
       .close()
       .finally(() => {
         // eslint-disable-next-line no-console
-        console.log(JSON.stringify({ event: 'server_stop', reason: 'SIGTERM' }));
+        console.log(JSON.stringify({ event: 'server_stop', reason: signal }));
         process.exit(0);
       });
   });
-});
+  server.closeIdleConnections();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 export { app };

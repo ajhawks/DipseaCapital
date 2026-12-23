@@ -1,4 +1,6 @@
 import express from 'express';
+import { parseTrustProxy } from './deploy/productionConfig.js';
+import { clientDistDir, serveClient } from './deploy/staticClient.js';
 import { authMiddleware } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
@@ -15,7 +17,9 @@ export function createApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
   // Behind a reverse proxy in deployment; needed for correct client IPs in rate limits and audit.
-  if (process.env['TRUST_PROXY']) app.set('trust proxy', process.env['TRUST_PROXY']);
+  // TRUST_PROXY=1 on Render: exactly one hop (its load balancer). See deploy/productionConfig.ts.
+  const trustProxy = parseTrustProxy(process.env['TRUST_PROXY']);
+  if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
 
   // Global middleware
   app.use(securityHeaders);
@@ -31,6 +35,10 @@ export function createApp(): express.Express {
   app.use('/api/transcribe', authMiddleware, transcribeRouter);
   app.use('/api/drafts', authMiddleware, draftsRouter);
   app.use('/api/admin', authMiddleware, adminRouter);
+
+  // Production: the built client from the same origin (S4.6). Dev uses the Vite server.
+  const clientDir = clientDistDir();
+  if (clientDir) app.use(serveClient(clientDir));
 
   // Error handler must be registered last
   app.use(errorHandler);

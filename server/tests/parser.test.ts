@@ -1,211 +1,97 @@
-import { parseTranscript } from '../src/services/parser/index.js';
-import { ParseError } from '../src/services/parser/ParseError.js';
+import { normalizeTranscript } from '../src/services/normalize/index.js';
+import { parseDeterministic } from '../src/services/parser/deterministic.js';
+import { findSideMentions, lexiconSide } from '../src/services/parser/sideLexicon.js';
 
-/** Calls parseTranscript and returns the thrown ParseError, or fails the test. */
-function throwsParseError(transcript: string): ParseError {
-  try {
-    parseTranscript(transcript);
-  } catch (err) {
-    if (err instanceof ParseError) return err;
-    throw err;
-  }
-  throw new Error(`parseTranscript did not throw for: "${transcript}"`);
-}
+const det = (s: string) => parseDeterministic(normalizeTranscript(s).tokens);
+const words = (s: string) => s.split(' ');
 
-describe('parseTranscript', () => {
-  // ── Valid canonical inputs ─────────────────────────────────────────────────
-
-  describe('valid canonical inputs', () => {
-    it('parses a canonical LIMIT BUY order', () => {
-      expect(parseTranscript('Buy 100 shares of AAPL at 195.50')).toEqual({
-        side: 'BUY',
-        quantity: 100,
-        rawSymbol: 'AAPL',
-        resolvedSymbol: 'AAPL',
-        orderType: 'LIMIT',
-        limitPrice: 195.5,
-        assetClass: 'EQUITY',
-      });
-    });
-
-    it('parses a canonical LIMIT SELL order', () => {
-      expect(parseTranscript('Sell 50 shares of MSFT at 320.00')).toEqual({
-        side: 'SELL',
-        quantity: 50,
-        rawSymbol: 'MSFT',
-        resolvedSymbol: 'MSFT',
-        orderType: 'LIMIT',
-        limitPrice: 320.0,
-        assetClass: 'EQUITY',
-      });
-    });
-
-    it('resolvedSymbol equals rawSymbol in MVP (no lookup service)', () => {
-      const result = parseTranscript('Buy 100 shares of AAPL at 195.50');
-      expect(result.resolvedSymbol).toBe(result.rawSymbol);
-    });
-
-    it('always sets assetClass to EQUITY in MVP', () => {
-      const result = parseTranscript('Buy 100 shares of AAPL at market');
-      expect(result.assetClass).toBe('EQUITY');
-    });
+describe('side lexicon', () => {
+  it.each([
+    ['buy', 'BUY'], ['purchase', 'BUY'], ['pick up', 'BUY'], ['grab', 'BUY'], ['get me', 'BUY'], ['add', 'BUY'],
+    ['go long', 'BUY'], ['load up on', 'BUY'], ['take', 'BUY'], ['cover', 'BUY'], ['buy to cover', 'BUY'],
+    ['sell', 'SELL'], ['unload', 'SELL'], ['dump', 'SELL'], ['get rid of', 'SELL'], ['short', 'SELL'],
+    ['offload', 'SELL'], ['sell off', 'SELL'], ['dump out of', 'SELL'], ['sell short', 'SELL'],
+  ])('"%s" → %s', (phrase, side) => {
+    expect(lexiconSide(words(`${phrase} 100 Apple at market`))).toBe(side);
   });
 
-  // ── Market order variants ──────────────────────────────────────────────────
-
-  describe('market order variants', () => {
-    it('parses "at market"', () => {
-      expect(parseTranscript('Sell 500 shares of MSFT at market')).toEqual({
-        side: 'SELL',
-        quantity: 500,
-        rawSymbol: 'MSFT',
-        resolvedSymbol: 'MSFT',
-        orderType: 'MARKET',
-        assetClass: 'EQUITY',
-      });
-    });
-
-    it('parses "at the market"', () => {
-      expect(parseTranscript('Buy 200 shares of TSLA at the market')).toEqual({
-        side: 'BUY',
-        quantity: 200,
-        rawSymbol: 'TSLA',
-        resolvedSymbol: 'TSLA',
-        orderType: 'MARKET',
-        assetClass: 'EQUITY',
-      });
-    });
-
-    it('parses "AT MARKET" (all-caps, case-insensitive)', () => {
-      expect(parseTranscript('BUY 200 shares of TSLA AT MARKET')).toEqual({
-        side: 'BUY',
-        quantity: 200,
-        rawSymbol: 'TSLA',
-        resolvedSymbol: 'TSLA',
-        orderType: 'MARKET',
-        assetClass: 'EQUITY',
-      });
-    });
-
-    it('does not include limitPrice on a MARKET order', () => {
-      const result = parseTranscript('Buy 100 shares of AAPL at market');
-      expect(result).not.toHaveProperty('limitPrice');
-    });
+  it('matches the longest phrase ("get rid of" is SELL, not "get")', () => {
+    expect(findSideMentions(words('get rid of 100 Apple'))).toEqual([{ start: 0, end: 3, phrase: 'get rid of', side: 'SELL' }]);
   });
 
-  // ── Symbol case normalisation ──────────────────────────────────────────────
-
-  describe('symbol case normalisation', () => {
-    it('accepts an all-uppercase ticker and preserves it', () => {
-      const result = parseTranscript('Buy 100 shares of AAPL at market');
-      expect(result.rawSymbol).toBe('AAPL');
-    });
-
-    it('accepts an all-lowercase ticker and converts it to uppercase', () => {
-      const result = parseTranscript('Buy 100 shares of aapl at market');
-      expect(result.rawSymbol).toBe('AAPL');
-      expect(result.resolvedSymbol).toBe('AAPL');
-    });
+  it('"take profit" is a sell, not "take" = buy', () => {
+    expect(lexiconSide(words('take profit on 100 Apple at 200'))).toBe('SELL');
   });
 
-  // ── Numeric edge cases ─────────────────────────────────────────────────────
-
-  describe('numeric edge cases', () => {
-    it('strips commas from a comma-formatted quantity (1,000)', () => {
-      const result = parseTranscript('Buy 1,000 shares of AAPL at market');
-      expect(result.quantity).toBe(1000);
-    });
-
-    it('parses a large quantity without commas (1000000)', () => {
-      const result = parseTranscript('Buy 1000000 shares of AAPL at market');
-      expect(result.quantity).toBe(1000000);
-    });
-
-    it('parses a limit price with two decimal places', () => {
-      const result = parseTranscript('Buy 100 shares of AAPL at 195.99');
-      expect(result.limitPrice).toBe(195.99);
-    });
-
-    it('parses "share" (singular) as well as "shares"', () => {
-      const result = parseTranscript('Buy 1 share of AAPL at market');
-      expect(result.quantity).toBe(1);
-    });
+  it.each(['exit', 'liquidate', 'trim'])('"%s" has no side (long or short?) so it is asked', (verb) => {
+    expect(lexiconSide(words(`${verb} 100 Apple at market`))).toBeUndefined();
   });
 
-  // ── Missing required fields ────────────────────────────────────────────────
-
-  describe('missing required fields', () => {
-    it('throws MISSING_FIELDS with side when transcript has no buy/sell', () => {
-      const err = throwsParseError('100 shares of AAPL at market');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toContain('side');
-    });
-
-    it('throws MISSING_FIELDS with quantity when no number precedes "shares"', () => {
-      const err = throwsParseError('Buy shares of AAPL at 50');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toContain('quantity');
-    });
-
-    it('throws MISSING_FIELDS with symbol when "of <ticker>" is absent', () => {
-      const err = throwsParseError('Buy 100 shares at market');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toContain('symbol');
-    });
-
-    it('throws MISSING_FIELDS with orderType when no price or market phrase appears', () => {
-      const err = throwsParseError('Buy 100 shares of AAPL');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toContain('orderType');
-    });
-
-    it('lists every missing field when the transcript has no recognisable structure', () => {
-      const err = throwsParseError('hello world');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toEqual(
-        expect.arrayContaining(['side', 'quantity', 'symbol', 'orderType']),
-      );
-    });
-
-    it('sets missingFields on the thrown error (ParseError constructor true branch)', () => {
-      const err = throwsParseError('hello world');
-      expect(err.missingFields).toBeDefined();
-    });
+  it('is case-insensitive', () => {
+    expect(lexiconSide(words('BUY 100 AAPL'))).toBe('BUY');
   });
 
-  // ── Ambiguous symbol ───────────────────────────────────────────────────────
-
-  describe('ambiguous symbol', () => {
-    it('throws AMBIGUOUS_SYMBOL for a mixed-case company name', () => {
-      const err = throwsParseError('Buy 100 shares of Apple at market');
-      expect(err.code).toBe('AMBIGUOUS_SYMBOL');
-    });
-
-    it('throws AMBIGUOUS_SYMBOL for another mixed-case name', () => {
-      const err = throwsParseError('Sell 200 shares of Tesla at 250.00');
-      expect(err.code).toBe('AMBIGUOUS_SYMBOL');
-    });
-
-    it('does not set missingFields on AMBIGUOUS_SYMBOL (ParseError constructor false branch)', () => {
-      const err = throwsParseError('Buy 100 shares of Apple at market');
-      expect(err.missingFields).toBeUndefined();
-    });
+  it('returns undefined when no side word was said', () => {
+    expect(lexiconSide(words('100 shares of Apple at 195'))).toBeUndefined();
   });
 
-  // ── Extra words ────────────────────────────────────────────────────────────
+  it('reports a conflict when both sides were said', () => {
+    expect(lexiconSide(words('buy 100 Apple and sell 50 Tesla'))).toBe('conflict');
+  });
+});
 
-  describe('extra words', () => {
-    it('fails cleanly when the sentence does not start with buy/sell', () => {
-      // SIDE_RULE is anchored at ^ — "Let me buy..." misses it.
-      const err = throwsParseError('Let me buy 100 shares of AAPL at 50');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toContain('side');
-    });
+describe('deterministic parse', () => {
+  it('reads a canonical limit order and explains every word', () => {
+    const d = det('Buy 100 shares of AAPL at 195.50');
+    expect(d).toMatchObject({ side: 'BUY', quantity: 100, orderType: 'LIMIT', limitPrice: 195.5, unexplained: [] });
+    expect(d.symbol!.candidates.map((c) => c.symbol)).toEqual(['AAPL']);
+  });
 
-    it('reports only the missing field (side) when every other field is parseable', () => {
-      const err = throwsParseError('Let me buy 100 shares of AAPL at 50');
-      expect(err.missingFields).toHaveLength(1);
-      expect(err.missingFields).toContain('side');
-    });
+  it.each([
+    ['at market', 'MARKET'],
+    ['at the market', 'MARKET'],
+    ['at market price', 'MARKET'],
+    [', market order', 'MARKET'],
+    ['limit 190', 'LIMIT'],
+    ['with a limit of 190', 'LIMIT'],
+    ['with a stop at 180', 'STOP'],
+    ['on a stop at 180', 'STOP'],
+  ])('order type from "%s" → %s', (phrase, type) => {
+    const d = det(`sell 100 shares of Apple ${phrase}`);
+    expect(d.orderType).toBe(type);
+    expect(d.unexplained).toEqual([]);
+  });
+
+  it('reads a spoken company name (multi-word, longest match)', () => {
+    expect(det('pick up 120 shares of Bank of America at 39.80').symbol!.candidates.map((c) => c.symbol)).toEqual(['BAC']);
+    expect(det('buy 5 United Airlines at market').symbol!.candidates.map((c) => c.symbol)).toEqual(['UAL']);
+  });
+
+  it('keeps every candidate for an ambiguous name', () => {
+    expect(det('buy 100 United at market').symbol!.candidates.map((c) => c.symbol).sort()).toEqual(['UAL', 'UNH']);
+  });
+
+  it('takes the unknown words in the symbol position as an unknown symbol', () => {
+    const d = det('buy 100 shares of Zorblex Industries at market');
+    expect(d.unknownSymbol).toBe('Zorblex Industries');
+    expect(d.unexplained).toEqual([]);
+  });
+
+  it('flags several orders', () => {
+    expect(det('buy 100 Apple and sell 50 Tesla').multiOrder).toBeDefined();
+    expect(det('buy 100 Apple and 200 Amazon at market').multiOrder).toBeDefined();
+    expect(det('buy 100 shares each of Apple and Microsoft at market').multiOrder).toBeDefined();
+  });
+
+  it('flags stop + limit as an order-type conflict', () => {
+    expect(det('buy 100 Apple stop 190 limit 191').orderTypeConflict).toBe(true);
+  });
+
+  it('leaves unknown words unexplained (so the LLM path is used)', () => {
+    expect(det('how much is Apple trading at right now').unexplained).toEqual(['how', 'much', 'trading', 'right', 'now']);
+  });
+
+  it('does not assume a side', () => {
+    expect(det('100 shares of AAPL at 195').side).toBeUndefined();
   });
 });

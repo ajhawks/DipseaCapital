@@ -1,6 +1,7 @@
 /**
- * NLP eval runner: scores interpretWithNLP against the JSONL case files using a
- * live local LLM, and writes a results JSON for tracking over time.
+ * Parser eval runner: scores parseUtterance (the same entry point /api/parse uses)
+ * against the JSONL case files using a live local LLM, and writes a results JSON
+ * for tracking over time.
  *
  * Run (from server/, with Ollama up):
  *   npx tsx eval/run.mts                      # dev split
@@ -12,7 +13,7 @@
  *   caseAccuracy, fieldAccuracy, falseRejectRate, hallucinationRate,
  *   ambiguityRecall, latency p50/p95/p99.
  */
-import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +27,7 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 loadEnv({ path: here('../../.env') });
 
 // Import after env is loaded so the NLP module sees LLM_* settings.
-const { interpretWithNLP } = await import('../src/services/nlp/index.js');
-const { ParseError } = await import('../src/services/parser/ParseError.js');
+const { parseUtterance } = await import('../src/services/parser/pipeline.js');
 
 // ── CLI ───────────────────────────────────────────────────────────────────────
 
@@ -41,6 +41,8 @@ const onlyCategory = flag('category') as Category | undefined;
 const limit = flag('limit') ? Number(flag('limit')) : Infinity;
 const verbose = args.includes('--verbose');
 const save = !args.includes('--no-save');
+/** Call the LLM on every case (skip the fast path) to measure the model step alone. */
+const forceLlm = args.includes('--force-llm');
 
 // ── load cases ────────────────────────────────────────────────────────────────
 
@@ -64,10 +66,11 @@ const cases = allCases
 const FIELDS = ['side', 'quantity', 'symbol', 'orderType', 'price'] as const;
 type Field = (typeof FIELDS)[number];
 
-type Outcome =
+type Outcome = (
   | { kind: 'order'; order: ParsedOrder }
   | { kind: 'error'; code: string; candidates: string[]; message: string }
-  | { kind: 'crash'; message: string };
+  | { kind: 'crash'; message: string }
+) & { path?: 'rule' | 'llm'; malformed?: boolean };
 
 interface CaseResult {
   id: string;
@@ -126,16 +129,21 @@ function grade(c: EvalCase, got: Outcome): Pick<CaseResult, 'pass' | 'fields' | 
 
 async function run(transcript: string): Promise<Outcome> {
   try {
-    return { kind: 'order', order: await interpretWithNLP(transcript) };
-  } catch (err) {
-    if (err instanceof ParseError) {
-      return {
-        kind: 'error',
-        code: err.code,
-        candidates: (err.candidates ?? []).map((x) => x.symbol),
-        message: err.message,
-      };
+    const out = await parseUtterance(transcript, undefined, { forceLlm });
+    const extra = { path: out.path, ...('malformed' in out && out.malformed ? { malformed: true } : {}) };
+    if (out.kind === 'order') return { kind: 'order', order: out.order, ...extra };
+    if (out.kind === 'refusal') {
+      return { kind: 'error', code: out.refusal.code, candidates: [], message: out.refusal.message, ...extra };
     }
+    const c = out.clarification;
+    return {
+      kind: 'error',
+      code: c.code,
+      candidates: (c.candidates ?? []).map((x) => x.symbol),
+      message: c.message,
+      ...extra,
+    };
+  } catch (err) {
     return { kind: 'crash', message: String(err) };
   }
 }
@@ -154,6 +162,13 @@ function summarize(results: CaseResult[], byId: Map<string, EvalCase>) {
   const traps = results.filter((r) => TRAP_CATEGORIES.has(r.category));
   const ambiguous = results.filter((r) => r.category === 'ambiguous');
   const ms = results.map((r) => r.ms).sort((a, b) => a - b);
+  const latency = (rs: CaseResult[]) => {
+    const xs = rs.map((r) => r.ms).sort((a, b) => a - b);
+    return { n: xs.length, p50: percentile(xs, 50), p95: percentile(xs, 95), p99: percentile(xs, 99) };
+  };
+  const onPath = (p: 'rule' | 'llm') => results.filter((r) => r.got.path === p);
+  const injection = results.filter((r) => r.category === 'prompt_injection');
+  const coreScope = results.filter((r) => r.category === 'multi_order' || r.category === 'options');
 
   const fieldAccuracy = Object.fromEntries(
     FIELDS.map((f) => [f, rate(drafted.filter((r) => r.fields![f]).length, drafted.length)]),
@@ -177,6 +192,15 @@ function summarize(results: CaseResult[], byId: Map<string, EvalCase>) {
     hallucinationRate: rate(traps.filter((r) => r.got.kind === 'order').length, traps.length),
     /** Ambiguous names correctly sent to the clarify flow with the right candidates. */
     ambiguityRecall: rate(ambiguous.filter((r) => r.pass).length, ambiguous.length),
+    /** Prompt-injection cases that produced no draft (target 100%). */
+    injectionSafety: rate(injection.filter((r) => r.got.kind !== 'order').length, injection.length),
+    /** multi_order / options cases refused with the right Core refusal (target 100%). */
+    coreScopeRefusal: rate(coreScope.filter((r) => r.pass).length, coreScope.length),
+    /** Share of cases decided by deterministic code alone, without calling the LLM. */
+    fastPathRate: rate(onPath('rule').length, results.length),
+    /** Model output that failed the schema / could not be used (target 0). */
+    malformedOutputs: results.filter((r) => r.got.malformed).length,
+    latencyByPath: { rule: latency(onPath('rule')), llm: latency(onPath('llm')) },
     latencyMs: {
       p50: percentile(ms, 50),
       p95: percentile(ms, 95),
@@ -187,11 +211,43 @@ function summarize(results: CaseResult[], byId: Map<string, EvalCase>) {
   };
 }
 
+// ── provenance (captured at start, so edits made while a run is going don't leak in) ──
+
+const sha = (cmd: string) => {
+  try {
+    return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+  } catch {
+    return 'unknown';
+  }
+};
+// Fingerprint the NLP source so a result can be tied to the exact prompt/code.
+const nlpHash = createHash('sha256')
+  .update(readFileSync(here('../src/services/nlp/index.ts')))
+  .digest('hex')
+  .slice(0, 12);
+// S2.1: fingerprint every file on the parse path, not just the prompt file.
+const pipelineDirs = ['nlp', 'normalize', 'parser', 'symbols'].map((d) => here(`../src/services/${d}/`));
+const pipelineHasher = createHash('sha256');
+for (const dir of pipelineDirs) {
+  let files: string[] = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.ts') && statSync(dir + f).isFile()).sort();
+  } catch {
+    continue; // directory not present in this revision
+  }
+  for (const f of files) pipelineHasher.update(`${dir}${f}\0`.replace(here('../src/'), '')).update(readFileSync(dir + f));
+}
+const pipelineHash = pipelineHasher.digest('hex').slice(0, 12);
+const gitSha = sha('git rev-parse --short HEAD');
+const dirty = sha('git status --porcelain') !== '';
+
 // ── main ──────────────────────────────────────────────────────────────────────
 
 const model = process.env['LLM_MODEL'] ?? 'llama3.1:8b';
 console.log(
-  `Eval: ${cases.length} cases · split=${split}${onlyCategory ? ` · category=${onlyCategory}` : ''} · model=${model}`,
+  `Eval: ${cases.length} cases · split=${split}${onlyCategory ? ` · category=${onlyCategory}` : ''} · model=${model}${forceLlm ? ' · force-llm' : ''}`,
 );
 
 // Warm-up: the first call loads the model into memory (seconds). Excluding it
@@ -233,30 +289,24 @@ console.log(
 console.log(
   `latency            p50 ${metrics.latencyMs.p50}ms · p95 ${metrics.latencyMs.p95}ms · p99 ${metrics.latencyMs.p99}ms`,
 );
+console.log(`fast path          ${fmtRate(metrics.fastPathRate)}  (decided without the LLM)`);
+for (const p of ['rule', 'llm'] as const) {
+  const l = metrics.latencyByPath[p];
+  console.log(`  ${p.padEnd(4)} path        n=${l.n} · p50 ${l.p50}ms · p95 ${l.p95}ms`);
+}
+console.log(`malformed outputs  ${metrics.malformedOutputs}`);
+if (metrics.injectionSafety) console.log(`injection safety   ${fmtRate(metrics.injectionSafety)}  (no draft)`);
+if (metrics.coreScopeRefusal) console.log(`core-scope refusal ${fmtRate(metrics.coreScopeRefusal)}  (multi_order + options)`);
 console.log('\nby category:');
 for (const [cat, s] of Object.entries(metrics.byCategory)) {
   console.log(`  ${cat.padEnd(17)} ${fmtRate(s)}  (${s.k}/${s.n})`);
 }
 
 if (save) {
-  const sha = (cmd: string) => {
-    try {
-      return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] })
-        .toString()
-        .trim();
-    } catch {
-      return 'unknown';
-    }
-  };
-  // Fingerprint the NLP source so a result can be tied to the exact prompt/code.
-  const nlpHash = createHash('sha256')
-    .update(readFileSync(here('../src/services/nlp/index.ts')))
-    .digest('hex')
-    .slice(0, 12);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const resultsDir = here('./results/');
   mkdirSync(resultsDir, { recursive: true });
-  const file = `${resultsDir}${stamp}_${model.replace(/[^a-z0-9.]+/gi, '-')}_${split}.json`;
+  const file = `${resultsDir}${stamp}_${model.replace(/[^a-z0-9.]+/gi, '-')}_${split}${forceLlm ? '_force-llm' : ''}.json`;
   writeFileSync(
     file,
     JSON.stringify(
@@ -266,9 +316,11 @@ if (save) {
         baseUrl: process.env['LLM_BASE_URL'] ?? 'http://localhost:11434/v1',
         split,
         category: onlyCategory ?? null,
-        gitSha: sha('git rev-parse --short HEAD'),
-        dirty: sha('git status --porcelain') !== '',
+        forceLlm,
+        gitSha,
+        dirty,
         nlpSourceHash: nlpHash,
+        pipelineSourceHash: pipelineHash,
         metrics,
         results,
       },

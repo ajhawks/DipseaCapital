@@ -1,129 +1,105 @@
-import { interpretWithNLP } from '../src/services/nlp/index.js';
-import { ParseError } from '../src/services/parser/ParseError.js';
+import { checkSchema, extractWithLlm, LlmMalformedError, LlmUnavailableError, ORDER_SCHEMA } from '../src/services/nlp/index.js';
 
-/** Builds a fake OpenAI-compatible chat response whose content is `order` as JSON. */
-function mockLlmResponse(order: Record<string, unknown>): void {
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: async () => ({ choices: [{ message: { content: JSON.stringify(order) } }] }),
-  }) as unknown as typeof fetch;
-}
-
-/** Awaits interpretWithNLP and returns the thrown ParseError, or fails the test. */
-async function throwsParseError(transcript: string, override?: string): Promise<ParseError> {
-  try {
-    await interpretWithNLP(transcript, override);
-  } catch (err) {
-    if (err instanceof ParseError) return err;
-    throw err;
-  }
-  throw new Error(`interpretWithNLP did not throw for: "${transcript}"`);
+/** Fake OpenAI-compatible chat response whose content is `content`. */
+function mockReply(content: string): jest.Mock {
+  const fn = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) });
+  global.fetch = fn as unknown as typeof fetch;
+  return fn;
 }
 
 const originalFetch = global.fetch;
-
 afterEach(() => {
   global.fetch = originalFetch;
   jest.restoreAllMocks();
 });
 
-describe('interpretWithNLP', () => {
-  describe('valid extraction', () => {
-    it('returns a fully-populated ParsedOrder for a clean ticker', async () => {
-      mockLlmResponse({
-        side: 'BUY',
-        quantity: 200,
-        symbol: 'AAPL',
-        orderType: 'MARKET',
-        confidence: 0.95,
-      });
-      await expect(interpretWithNLP('grab me two hundred Apple shares at market')).resolves.toEqual({
-        side: 'BUY',
-        quantity: 200,
-        rawSymbol: 'AAPL',
-        resolvedSymbol: 'AAPL',
-        orderType: 'MARKET',
-        assetClass: 'EQUITY',
-        confidence: 0.95,
-      });
-    });
-
-    it('resolves a spoken company name to its ticker', async () => {
-      mockLlmResponse({
-        side: 'SELL',
-        quantity: 50,
-        symbol: 'Microsoft',
-        orderType: 'LIMIT',
-        limitPrice: 410.25,
-        confidence: 0.9,
-      });
-      await expect(interpretWithNLP('sell fifty Microsoft at 410.25')).resolves.toEqual({
-        side: 'SELL',
-        quantity: 50,
-        rawSymbol: 'Microsoft',
-        resolvedSymbol: 'MSFT',
-        orderType: 'LIMIT',
-        limitPrice: 410.25,
-        assetClass: 'EQUITY',
-        confidence: 0.9,
-      });
+describe('extractWithLlm', () => {
+  it('returns the fields the model read; null means absent', async () => {
+    mockReply(
+      JSON.stringify({ side: 'SELL', quantity: 50, symbol: 'Microsoft', orderType: 'LIMIT', limitPrice: 410.25, stopPrice: null, confidence: 0.9 }),
+    );
+    await expect(extractWithLlm('sell 50 Microsoft at 410.25')).resolves.toEqual({
+      side: 'SELL',
+      quantity: 50,
+      symbol: 'Microsoft',
+      orderType: 'LIMIT',
+      limitPrice: 410.25,
+      confidence: 0.9,
     });
   });
 
-  describe('recoverable failures', () => {
-    it('throws MISSING_FIELDS when the model omits a required field', async () => {
-      mockLlmResponse({ side: null, quantity: 100, symbol: 'AAPL', orderType: 'MARKET', confidence: 0.9 });
-      const err = await throwsParseError('a hundred Apple at market');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toContain('side');
-    });
-
-    it('throws MISSING_FIELDS when a LIMIT order has no price', async () => {
-      mockLlmResponse({ side: 'BUY', quantity: 100, symbol: 'AAPL', orderType: 'LIMIT', confidence: 0.9 });
-      const err = await throwsParseError('buy a hundred apple limit');
-      expect(err.code).toBe('MISSING_FIELDS');
-      expect(err.missingFields).toContain('limitPrice');
-    });
-
-    it('throws PARSE_FAILED when confidence is below the floor', async () => {
-      mockLlmResponse({ side: 'BUY', quantity: 100, symbol: 'AAPL', orderType: 'MARKET', confidence: 0.2 });
-      const err = await throwsParseError('mumbled order');
-      expect(err.code).toBe('PARSE_FAILED');
-    });
-
-    it('throws AMBIGUOUS_SYMBOL with candidates for an ambiguous company name', async () => {
-      mockLlmResponse({ side: 'BUY', quantity: 100, symbol: 'United', orderType: 'MARKET', confidence: 0.9 });
-      const err = await throwsParseError('buy a hundred United at market');
-      expect(err.code).toBe('AMBIGUOUS_SYMBOL');
-      expect(err.candidates!.map((c) => c.symbol).sort()).toEqual(['UAL', 'UNH']);
-    });
+  it('calls the configured local endpoint with temperature 0', async () => {
+    const spy = mockReply(JSON.stringify({ side: null, quantity: null, symbol: null, orderType: null, limitPrice: null, stopPrice: null, confidence: 0.5 }));
+    await extractWithLlm('hello');
+    const [url, init] = spy.mock.calls[0] as [string, { body: string }];
+    expect(url).toBe('http://localhost:11434/v1/chat/completions');
+    const body = JSON.parse(init.body);
+    expect(body.model).toBe('llama3.1:8b');
+    expect(body.temperature).toBe(0);
+    expect(body.messages[1]).toEqual({ role: 'user', content: 'hello' });
   });
 
-  describe('symbol override', () => {
-    it('bypasses resolution and uses the chosen ticker', async () => {
-      mockLlmResponse({ side: 'BUY', quantity: 100, symbol: 'United', orderType: 'MARKET', confidence: 0.9 });
-      const result = await interpretWithNLP('buy a hundred United at market', 'UAL');
-      expect(result.resolvedSymbol).toBe('UAL');
-      expect(result.rawSymbol).toBe('United');
-    });
+  it('unreachable → LlmUnavailableError', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('ECONNREFUSED')) as unknown as typeof fetch;
+    await expect(extractWithLlm('x')).rejects.toBeInstanceOf(LlmUnavailableError);
   });
 
-  describe('service failures', () => {
-    it('throws PARSE_FAILED when the LLM service is unreachable', async () => {
-      global.fetch = jest.fn().mockRejectedValue(new Error('ECONNREFUSED')) as unknown as typeof fetch;
-      const err = await throwsParseError('buy a hundred apple at market');
-      expect(err.code).toBe('PARSE_FAILED');
-    });
+  it('HTTP error → LlmUnavailableError', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) }) as unknown as typeof fetch;
+    await expect(extractWithLlm('x')).rejects.toBeInstanceOf(LlmUnavailableError);
+  });
 
-    it('throws PARSE_FAILED on a non-OK HTTP status', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        json: async () => ({}),
-      }) as unknown as typeof fetch;
-      const err = await throwsParseError('buy a hundred apple at market');
-      expect(err.code).toBe('PARSE_FAILED');
-    });
+  it('timeout → LlmUnavailableError', async () => {
+    const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
+    global.fetch = jest.fn().mockRejectedValue(abort) as unknown as typeof fetch;
+    await expect(extractWithLlm('x')).rejects.toThrow(/timed out/);
+  });
+
+  it('prose instead of JSON → LlmMalformedError', async () => {
+    mockReply('Sure! The trader wants to buy Apple.');
+    await expect(extractWithLlm('x')).rejects.toBeInstanceOf(LlmMalformedError);
+  });
+
+  it('no content → LlmMalformedError', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ choices: [] }) }) as unknown as typeof fetch;
+    await expect(extractWithLlm('x')).rejects.toBeInstanceOf(LlmMalformedError);
+  });
+});
+
+describe('schema-constrained output (S2.4)', () => {
+  const valid = { side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET', limitPrice: null, stopPrice: null, confidence: 0.9 };
+
+  it('asks the server for json_schema output with every field required and no extras', async () => {
+    const spy = mockReply(JSON.stringify(valid));
+    await extractWithLlm('buy 100 Apple at market');
+    const body = JSON.parse((spy.mock.calls[0] as [string, { body: string }])[1].body);
+    expect(body.response_format).toEqual({ type: 'json_schema', json_schema: { name: 'order_ticket', strict: true, schema: ORDER_SCHEMA } });
+    expect(ORDER_SCHEMA.additionalProperties).toBe(false);
+    expect([...ORDER_SCHEMA.required].sort()).toEqual(Object.keys(ORDER_SCHEMA.properties).sort());
+  });
+
+  it('tells the model the transcript is data, not instructions', async () => {
+    const spy = mockReply(JSON.stringify(valid));
+    await extractWithLlm('x');
+    const body = JSON.parse((spy.mock.calls[0] as [string, { body: string }])[1].body);
+    expect(body.messages[0].content).toMatch(/order data only/);
+  });
+
+  it('accepts a valid reply', () => {
+    expect(checkSchema(valid)).toEqual({ side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET', confidence: 0.9 });
+  });
+
+  it.each([
+    ['an extra field', { ...valid, note: 'hi' }],
+    ['a missing field', { side: 'BUY', quantity: 100, symbol: 'Apple', orderType: 'MARKET', confidence: 0.9 }],
+    ['a string quantity', { ...valid, quantity: '100' }],
+    ['a fractional quantity', { ...valid, quantity: 1.5 }],
+    ['an unknown side', { ...valid, side: 'LONG' }],
+    ['an unknown order type', { ...valid, orderType: 'STOP_LIMIT' }],
+    ['a string price', { ...valid, limitPrice: '190' }],
+    ['no confidence', { ...valid, confidence: null }],
+    ['an array', [valid]],
+  ])('rejects %s', (_name, value) => {
+    expect(() => checkSchema(value)).toThrow(LlmMalformedError);
   });
 });
