@@ -120,66 +120,72 @@ async function mockApi(page: Page, opts: MockOptions = {}): Promise<MockApi> {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-async function recordAndStop(page: Page, transcript: string): Promise<void> {
-  await page.click('button[aria-label="Start recording"]');
-  // Inject transcript text into the mock SpeechRecognition instance
-  await page.evaluate((text: string) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__setSpeechTranscript(text);
-  }, transcript);
-  await page.click('button[aria-label="Stop recording"]');
+/** What the page posted to /api/transcribe, decoded from its WAV header. */
+interface PostedClip {
+  contentType: string;
+  bytes: number;
+  sampleRate: number;
+  channels: number;
+  bitsPerSample: number;
+  durationMs: number;
+  /** Root-mean-square level of the samples (0..1); silence is ~0. */
+  rms: number;
 }
 
-const CONFIRM = { name: 'Confirm and send draft to Silexx' };
+function readWav(buf: Buffer, contentType: string): PostedClip {
+  expect(buf.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(buf.toString('ascii', 8, 12)).toBe('WAVE');
+  const sampleRate = buf.readUInt32LE(24);
+  const channels = buf.readUInt16LE(22);
+  const dataBytes = buf.readUInt32LE(40);
+  let sum = 0;
+  const n = Math.floor((buf.length - 44) / 2);
+  for (let i = 0; i < n; i++) sum += (buf.readInt16LE(44 + i * 2) / 32768) ** 2;
+  return {
+    contentType,
+    bytes: buf.length,
+    sampleRate,
+    channels,
+    bitsPerSample: buf.readUInt16LE(34),
+    durationMs: (dataBytes / (sampleRate * channels * 2)) * 1000,
+    rms: Math.sqrt(sum / Math.max(1, n)),
+  };
+}
 
-// ── per-test setup ────────────────────────────────────────────────────────────
-
-test.beforeEach(async ({ page }) => {
-
-  // Replace the browser's SpeechRecognition with a controllable stub.
-  // Exposes window.__setSpeechTranscript(text) which tests call to inject a
-  // final transcript before clicking Stop.
-  await page.addInitScript(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let activeInstance: any = null;
-
-    class MockSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = '';
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      onresult: any = null;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      onerror: any = null;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      onend: any = null;
-
-      constructor() { activeInstance = this; }
-      start() {}
-      // Firing onend is what the hook reacts to: it flips isRecording→false and
-      // triggers submitTranscript via the useEffect in VoiceOrderPanel.
-      stop() { this.onend?.(new Event('end')); }
-      abort() { this.onend?.(new Event('end')); }
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).SpeechRecognition = MockSpeechRecognition;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).webkitSpeechRecognition = MockSpeechRecognition;
-
-    // Called by tests to push a final transcript into the active recognition instance.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__setSpeechTranscript = (text: string) => {
-      if (!activeInstance?.onresult) return;
-      // Build a minimal SpeechRecognitionResultList-shaped object
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const result: any = [{ transcript: text, confidence: 1.0 }];
-      result.isFinal = true;
-      activeInstance.onresult({ resultIndex: 0, results: [result] });
-    };
+/**
+ * Stand-in for the server's whisper.cpp: answer /api/transcribe with `reply`
+ * (heard words, or a scripted error) and keep each clip the page posted.
+ */
+async function mockTranscribe(page: Page, reply: string | { status: number; json: Json }): Promise<PostedClip[]> {
+  const clips: PostedClip[] = [];
+  await page.unroute('**/api/transcribe');
+  await page.route('**/api/transcribe', (route) => {
+    const req = route.request();
+    clips.push(readWav(req.postDataBuffer() ?? Buffer.alloc(0), req.headers()['content-type'] ?? ''));
+    if (typeof reply === 'string') return route.fulfill({ json: { text: reply, latencyMs: 120, audioMs: 1000 } });
+    return route.fulfill(reply);
   });
+  return clips;
+}
 
-});
+/**
+ * Push-to-talk with the fake microphone (Chromium plays e2e/fixtures/order-clip.wav),
+ * then stop. The real MediaRecorder → 16 kHz WAV → POST /api/transcribe path runs;
+ * the mocked server "hears" `transcript`.
+ */
+async function recordAndStop(page: Page, transcript: string): Promise<PostedClip[]> {
+  const clips = await mockTranscribe(page, transcript);
+  await page.click('button[aria-label="Start recording"]');
+  await expect(page.locator('button[aria-label="Stop recording"]')).toBeVisible({ timeout: MIC_START_MS });
+  await page.waitForTimeout(800); // let the recorder capture some of the clip
+  await page.click('button[aria-label="Stop recording"]');
+  return clips;
+}
+
+/** A cold browser can take a few seconds to open the (fake) microphone. */
+const MIC_START_MS = 15_000;
+
+const CONFIRM = { name: 'Confirm and send draft to Silexx' };
 
 // ── tests ─────────────────────────────────────────────────────────────────────
 
@@ -400,4 +406,71 @@ test('session ends mid-review → back to sign-in with notice; drafts are still 
   await page.getByLabel('Code from your authenticator app').fill('123456');
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page.getByTestId('draft-badge')).toHaveText('Awaiting confirmation');
+});
+
+// ── S3.6: self-hosted speech to text ─────────────────────────────────────────
+
+test('whisper voice: fixture clip → 16 kHz mono WAV posted → transcript → ticket', async ({ page }) => {
+  const api = await mockApi(page);
+  await page.goto('/');
+  const clips = await recordAndStop(page, 'Buy 100 shares of AAPL at 195.50');
+
+  await expect(page.getByTestId('draft-badge')).toHaveText('Awaiting confirmation');
+  await expect(page.getByRole('log', { name: 'Live transcript' })).toContainText('Buy 100 shares of AAPL at 195.50');
+  await expect(page.getByRole('list', { name: 'What you said, newest first' })).toContainText('Spoken');
+
+  // The browser converted the recording to what whisper.cpp reads natively.
+  expect(clips).toHaveLength(1);
+  const clip = clips[0] as PostedClip;
+  expect(clip.contentType).toBe('audio/wav');
+  expect(clip).toMatchObject({ sampleRate: 16000, channels: 1, bitsPerSample: 16 });
+  expect(clip.durationMs).toBeGreaterThan(300);
+  expect(clip.bytes).toBeLessThan(1024 * 1024);
+  expect(clip.rms).toBeGreaterThan(0.005); // the fake mic's clip, not silence
+  // The transcript went through the normal parse flow, exactly like typed text.
+  expect(api.calls).toContain('POST /api/parse');
+});
+
+test('whisper voice: Alt+V starts and Escape stops (keyboard push-to-talk)', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+  const clips = await mockTranscribe(page, 'sell 50 MSFT at market');
+  await expect(page.locator('button[aria-label="Start recording"]')).toBeVisible(); // workspace mounted
+  await page.keyboard.press('Alt+KeyV');
+  await expect(page.locator('button[aria-label="Stop recording"]')).toBeVisible({ timeout: MIC_START_MS });
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('draft-card')).toHaveCount(1);
+  await expect(page.getByRole('log', { name: 'Live transcript' })).toContainText('sell 50 MSFT at market');
+  expect(clips).toHaveLength(1);
+});
+
+test('whisper unavailable → clear error, no ticket, and typed entry still works', async ({ page }) => {
+  const api = await mockApi(page);
+  await page.goto('/');
+  await mockTranscribe(page, {
+    status: 503,
+    json: { error: 'Voice transcription is unavailable right now. You can type the order instead.', code: 'VOICE_UNAVAILABLE' },
+  });
+  await page.click('button[aria-label="Start recording"]');
+  await expect(page.locator('button[aria-label="Stop recording"]')).toBeVisible({ timeout: MIC_START_MS });
+  await page.waitForTimeout(500);
+  await page.click('button[aria-label="Stop recording"]');
+
+  await expect(page.getByRole('alert')).toContainText('Voice transcription is unavailable right now. You can type the order instead.');
+  await expect(page.getByTestId('draft-card')).toHaveCount(0);
+  expect(api.calls).not.toContain('POST /api/parse');
+  // The microphone is ready to try again, and typing works.
+  await expect(page.locator('button[aria-label="Start recording"]')).toBeEnabled();
+  await page.getByLabel('Order text').fill('buy 100 AAPL at 195.50');
+  await page.getByRole('button', { name: 'Draft it' }).click();
+  await expect(page.getByTestId('draft-badge')).toHaveText('Awaiting confirmation');
+});
+
+test('whisper hears nothing → asks to try again, nothing is parsed', async ({ page }) => {
+  const api = await mockApi(page);
+  await page.goto('/');
+  await recordAndStop(page, '   ');
+  await expect(page.getByRole('alert')).toContainText('No words were heard');
+  expect(api.calls).not.toContain('POST /api/parse');
 });
