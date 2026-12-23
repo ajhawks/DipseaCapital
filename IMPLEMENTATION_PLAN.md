@@ -521,6 +521,15 @@ screenshots kept in `docs/ui-variants/{a,b,c}`, final in `docs/ui-variants/final
 *Follow-up (owner, 2026-12-22, deferred to end of build):* ticket UI bugs: ticket
 cards are too big, and cards don't fit/overlap correctly when several are open.
 Fix at the end; no design changes.
+*Follow-up fixed 2026-12-22:* layout only, same design. A ticket with two warnings
+was 720 px tall at 1280×720 (880 px at 1024×768) in a 602 px ticket pane, so its
+Confirm was off-screen and several tickets never fit together; a clarification
+appeared above a long list, scrolled out of sight. Card compacted (readback
+sentence, padding, stepper, denser facts grid, warnings, edit form): the same
+ticket is now 486 px. Notices scroll into view; stacked below `lg` the history
+scrolls in its own box. Playwright layout test at 1280×720 and 800×900 (no
+overlapping cards, no sideways scroll, newest Confirm fully visible). Before/after
+in `docs/ui-variants/final/fixes/`.
 
 **S3.7 ⬜ [V1] Voice corrections to existing drafts.** After S3.1, S2.4.
 "Make that 200" applies to the only open draft or asks which; never edits several.
@@ -821,3 +830,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-22 | S3.6 (self-hosted STT, local) | `POST /api/transcribe` → whisper.cpp `whisper-server` `/inference`, audio in memory only. `transcribe.test` 41 against a fake whisper-server (auth, origin, 5 refused content types, magic-byte check, declared and streamed size limits, not configured / refused / 500 / bad JSON / timeout → `VOICE_UNAVAILABLE`, one attempt, public host refused, rate limit, audit has no audio or text; INV-11: fs write spies see no calls, private TMPDIR and server folder unchanged, no fs import on the path). Server jest 274 + 7 skipped in-memory, 281/281 on Postgres. Playwright 16/16: Chromium fake mic plays synthetic `e2e/fixtures/order-clip.wav`, posted body is 16 kHz mono 16-bit WAV with signal → transcript → ticket; Alt+V/Esc; whisper unavailable → error, typing works; empty transcript. Build + lint clean. Real whisper.cpp not yet tried |
 | 2026-12-22 | S3.6 real whisper check | Owner installed whisper-cpp + `ggml-base.en`. Real `whisper-server` heard "buy"→"by", "sell"→"Cell" (0/5 sides); added vocabulary-only `WHISPER_PROMPT` default → 6/6, silence/noise produce no order text. whisper ~0.1 s/clip; whisper→parser on 6 `say` clips: 4 rule-path drafts, 1 LLM draft (~2 s), "Nvidia"→"and video" → symbol clarification, "good for the day" refused (parser false reject, follow-up). Owner decision: voice stays local only, no whisper service on Render |
 | 2026-12-22 | S4.6 (Rev 3: Render) | Docker image 382 MB (node:22-bookworm-slim, uid 1000 `node`); run against local Postgres: migrations `001`–`003` applied on boot, `/api/health` 200, `/` serves the client with page CSP (headless Chromium: sign-in page renders, Inter font loads, no CSP violations), `/api/auth/session` 401, `/api/nope` JSON 404, Google start without keys → 302 `/?signin_error=unavailable`, `npm run user … add` + `audit:verify` work in the container, `docker stop` → `server_stop` SIGTERM exit 0; refusals shown for Render + Silexx settings and non-localhost http. Server jest 247 + 7 skipped in-memory (14 new in `deploy.test.ts`, incl. `TRUST_PROXY=1` previously treated as an IP and never trusted), 254/254 on Postgres; Playwright 12/12; build + lint clean; Vite HTTPS opt-in served 200 with a test cert |
+| 2026-12-22 | S3.8 follow-up (ticket layout) | Reproduced with 1, 3 and 6 tickets (warnings, edit form, clarification, long utterance) at 1440×900, 1280×720, 1024×768, 800×900: no card boxes overlapped and no sideways scroll, but a two-warning ticket was 720 px in a 602 px pane at 1280×720 (Confirm off-screen) and a new clarification stayed scrolled out of view above the tickets. After: same ticket 486 px, every tested ticket fits its pane with Confirm visible. New layout test fails on the old UI (newest Confirm not visible at 1280×720), passes now. Playwright 18/18, build + lint clean. Eight final screenshots regenerated; before/after in `docs/ui-variants/final/fixes/` |
