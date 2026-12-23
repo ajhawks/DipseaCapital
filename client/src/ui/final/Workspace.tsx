@@ -276,6 +276,13 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
     document.getElementById(`ticket-${newestDraftId}`)?.scrollIntoView({ block: 'nearest' });
   }, [newestDraftId]);
 
+  // A new question or refusal sits above the tickets; bring it into view so it is not
+  // left scrolled out of sight behind a long list (never focused).
+  const noticesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (d.clarifications.length > 0 || d.refusals.length > 0 || d.error) noticesRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [d.clarifications, d.refusals, d.error]);
+
   const byId = new Map(d.drafts.map((x) => [x.id, x]));
   const ownerOf = new Map<string, Utterance>();
   log.forEach((u) => u.draftIds.forEach((id) => ownerOf.set(id, u)));
@@ -335,7 +342,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
 
       <div className="grid flex-1 lg:min-h-0 lg:grid-cols-[minmax(400px,38%)_1fr]">
         {/* ── left: what I said ── */}
-        <section aria-label="Order input" className="flex flex-col gap-6 bg-white px-6 pb-16 pt-6 lg:min-h-0 lg:overflow-y-auto">
+        <section aria-label="Order input" className="flex min-w-0 flex-col gap-5 bg-white px-4 pb-6 pt-5 sm:px-6 lg:min-h-0 lg:gap-6 lg:overflow-y-auto lg:pb-16 lg:pt-6">
           <div className="flex flex-col items-center gap-2 text-center">
             <TalkButton isRecording={isRecording} isLoading={d.isParsing || isTranscribing} onToggle={toggle} />
             <p aria-live="polite" className="text-base font-semibold text-stone-800">
@@ -376,14 +383,17 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
 
           <div>
             <h2 className="mb-2 text-sm font-semibold text-stone-500">What you said</h2>
-            <UtteranceLog log={log} byId={byId} availability={d.availability} selectedN={selectedN} onPick={pick} />
+            {/* Stacked (below lg) the history scrolls in its own box, so it never pushes the tickets far down. */}
+            <div className="max-lg:max-h-64 max-lg:overflow-y-auto max-lg:rounded-2xl max-lg:p-0.5">
+              <UtteranceLog log={log} byId={byId} availability={d.availability} selectedN={selectedN} onPick={pick} />
+            </div>
           </div>
           <p className="mt-auto text-xs text-stone-500">Audio is never saved: it is turned into words on the firm’s own server and discarded. Only the words are kept, on this screen, until you reload.</p>
         </section>
 
         {/* ── right: what it made ── */}
-        <section aria-label="Tickets" className="flex flex-col gap-5 px-6 pb-16 pt-6 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-stone-200 xl:px-10">
-          <div className="flex items-baseline justify-between">
+        <section aria-label="Tickets" className="flex min-w-0 flex-col gap-4 px-4 pb-16 pt-5 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-stone-200 xl:px-8">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className="text-lg font-semibold text-stone-900">
               Tickets
               <span className="ml-2 text-sm font-normal text-stone-500">made from what you said</span>
@@ -395,39 +405,39 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
             )}
           </div>
 
-          <div aria-live="polite" className="space-y-4 empty:hidden">
+          <div ref={noticesRef} aria-live="polite" className="flex scroll-my-3 flex-col gap-3 empty:hidden">
             {d.error && (
-              <p role="alert" className="rounded-2xl bg-red-50 px-5 py-4 text-base font-medium text-red-900 ring-1 ring-inset ring-red-200">
+              <p role="alert" className="rounded-2xl bg-red-50 px-5 py-3 text-sm font-medium text-red-900 ring-1 ring-inset ring-red-200">
                 {d.error}
               </p>
             )}
             {d.refusals.map((r) => (
-              <div key={r.code} role="alert" data-testid="refusal" className="rounded-3xl bg-white px-6 py-5 ring-1 ring-inset ring-red-200">
-                <p className="text-base text-stone-800">
+              <div key={r.code} role="alert" data-testid="refusal" className="rounded-2xl bg-white px-5 py-3.5 ring-1 ring-inset ring-red-200">
+                <p className="text-sm text-stone-800">
                   {clarifyFor && <span className="mr-2 rounded-full bg-red-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white">#{clarifyFor.n}</span>}
-                  <span className="mr-2 inline-block rounded-full bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-800">Not drafted. </span>
+                  <span className="mr-2 inline-block rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800">Not drafted. </span>
                   {r.message}
                 </p>
               </div>
             ))}
             {d.clarifications.map((c) => (
-              <div key={c.code} data-testid="clarification" className="rounded-3xl bg-white px-6 py-5 ring-1 ring-inset ring-amber-300">
-                <p className="text-base text-stone-800">
+              <div key={c.code} data-testid="clarification" className="rounded-2xl bg-white px-5 py-3.5 ring-1 ring-inset ring-amber-300">
+                <p className="text-sm text-stone-800">
                   {clarifyFor && <span className="mr-2 rounded-full bg-indigo-600 px-2.5 py-0.5 font-mono text-xs font-bold text-white">#{clarifyFor.n}</span>}
-                  <span className="mr-2 inline-block rounded-full bg-amber-50 px-2.5 py-0.5 text-sm font-semibold text-amber-900">Clarification needed. </span>
+                  <span className="mr-2 inline-block rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">Clarification needed. </span>
                   {c.message}
                 </p>
                 {c.candidates && c.candidates.length > 0 && (
-                  <div role="group" aria-label="Which symbol did you mean?" className="mt-4 flex flex-wrap gap-3">
+                  <div role="group" aria-label="Which symbol did you mean?" className="mt-3 flex flex-wrap gap-2">
                     {c.candidates.map((cand) => (
                       <button
                         key={cand.symbol}
                         type="button"
                         onClick={() => last && submit(last.text, 'typed', cand.symbol, last.n)}
-                        className={`flex flex-col items-start rounded-2xl bg-stone-50 px-5 py-3 text-left ring-1 ring-inset ring-stone-200 transition hover:bg-indigo-50 hover:ring-indigo-300 ${FOCUS}`}
+                        className={`flex flex-col items-start rounded-xl bg-stone-50 px-4 py-2 text-left ring-1 ring-inset ring-stone-200 transition hover:bg-indigo-50 hover:ring-indigo-300 ${FOCUS}`}
                       >
-                        <span className="text-lg font-bold text-stone-900">{cand.symbol}</span>
-                        <span className="text-sm text-stone-600">{cand.name}</span>
+                        <span className="text-base font-bold text-stone-900">{cand.symbol}</span>
+                        <span className="text-xs text-stone-600">{cand.name}</span>
                       </button>
                     ))}
                   </div>
@@ -438,7 +448,7 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
 
           {d.drafts.length === 0 && d.clarifications.length === 0 && d.refusals.length === 0 && !d.isParsing && <EmptyTickets />}
 
-          <div className="space-y-5">
+          <div className="flex flex-col gap-3">
             {d.drafts.map((draft) => {
               const { tag, heard } = tagFor(draft);
               return (
