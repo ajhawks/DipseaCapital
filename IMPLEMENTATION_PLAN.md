@@ -466,12 +466,19 @@ outcomes; axe check in e2e.
 *Accept:* a keyboard-only Playwright test completes parse → edit → acknowledge →
 confirm; axe reports no serious issues.
 
-**S3.6 ⬜ [Core, conditional on D2] Self-hosted STT.** After D2. whisper.cpp service;
+**S3.6 ✅ [Core, conditional on D2] Self-hosted STT.** After D2. whisper.cpp service;
 client MediaRecorder → `POST /api/transcribe`; audio is processed in memory and
 never written to disk; Web Speech removed or dev-flag only. STT down → error +
 text entry stays usable. If D2 slips, Core ships text-only and this becomes the
 first V1 item.
 *Accept:* e2e with a fixture clip; a test asserts no audio file is persisted.
+*Done 2026-12-22 (local only):* browser records with MediaRecorder and converts to
+16 kHz mono WAV in memory; `POST /api/transcribe` forwards the bytes to
+`whisper-server` at `WHISPER_URL` (loopback/private hosts only, 1 MiB cap, one
+attempt + timeout, rate limited, session + origin checked); `TRANSCRIPTION` audit
+row has metadata and a transcript hash only. Web Speech only with
+`VITE_STT=webspeech`. Owner setup in `docs/voice-whisper.md`. Not on Render yet
+(needs a private whisper service; open question there).
 
 **S3.8 ✅ [Core, added Revision 3] UI variants.** After S3.1. Three designs on the
 same API, switchable with `?ui=a|b|c`: A dense dark trading terminal, B clean
@@ -763,3 +770,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-23 | S1.7 + S5.2a merge | Silexx adapter on the async Postgres store; attempt record persisted (`002_handoff_attempts`). Server jest 221 + 7 skipped in-memory, 228/228 on Postgres; restart-persistence test fails when the saved record is hidden (mutation check). Playwright 11/11, build + lint clean |
 | 2026-12-23 | S4.1 (Google + TOTP) | openid-client 6.9.1; migration `003_google_signin`. auth.test 34 (mock OIDC: PKCE/state/nonce, 4 wrong-domain cases, allowlist, Google-account binding, single-use callback, replay, backup code once, lockout, step-up admin, reset/disable end sessions, no secrets in audit). Server jest 233 + 7 skipped in-memory (×3 runs), 240/240 on Postgres. Playwright 12/12 (Google flow, wrong-domain message, session expiry). Live through Vite proxy with mock provider: start → callback → enroll → 10 backup codes → drafts 200; Gmail → `wrong_domain`. Real Google not yet tried |
 | 2026-12-23 | S3.8 (final UI) | C structure + B style in `client/src/ui/final/`; variants A/B/C/classic, switcher, `VoiceOrderPanel`, old `DraftCard` and its helpers removed; one Playwright project again. Playwright 12/12, build + lint clean. Eight 1440×900 screenshots in `docs/ui-variants/final/` (empty, warning, dry run, clarification, uncertain, sign-in, enrollment, admin) |
+| 2026-12-22 | S3.6 (self-hosted STT, local) | `POST /api/transcribe` → whisper.cpp `whisper-server` `/inference`, audio in memory only. `transcribe.test` 41 against a fake whisper-server (auth, origin, 5 refused content types, magic-byte check, declared and streamed size limits, not configured / refused / 500 / bad JSON / timeout → `VOICE_UNAVAILABLE`, one attempt, public host refused, rate limit, audit has no audio or text; INV-11: fs write spies see no calls, private TMPDIR and server folder unchanged, no fs import on the path). Server jest 274 + 7 skipped in-memory, 281/281 on Postgres. Playwright 16/16: Chromium fake mic plays synthetic `e2e/fixtures/order-clip.wav`, posted body is 16 kHz mono 16-bit WAV with signal → transcript → ticket; Alt+V/Esc; whisper unavailable → error, typing works; empty transcript. Build + lint clean. Real whisper.cpp not yet tried |
