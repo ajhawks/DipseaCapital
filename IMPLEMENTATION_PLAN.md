@@ -390,7 +390,7 @@ claim is now true; benchmark hardware documented in `server/eval/README.md`.
 `parseUtterance()`; `pipelineSourceHash` covers `services/{nlp,normalize,parser,symbols}`;
 `prompt_injection`, `multi_order`, `options` added (`cases/core_scope.jsonl`, 10 dev +
 10 heldout each); new baseline recorded (§9); hardware documented. **Open:** categories
-`stop_limit`, `tif_account`, `llm_lexicon_conflict`; harness unit tests (M1.6); the
+`stop_limit`, `llm_lexicon_conflict` (`tif_account` added by S2.9); harness unit tests (M1.6); the
 `DESIGN_DOC.md` dataset claim (now 523 cases) is outside this task's edit scope.
 
 **S2.2 ✅ [Core] Deterministic normalization.** After S2.1.
@@ -446,7 +446,7 @@ records versions plus the eval result in the audit log; the previous version is
 kept for manual rollback.
 *Accept:* a PR with a deliberately broken prompt fails CI.
 
-**S2.9 🔄 [Core] Time-in-force phrases from real speech (added 2026-12-22).** After
+**S2.9 ✅ [Core] Time-in-force phrases from real speech (added 2026-12-22).** After
 S2.4, S3.6. Found with real whisper.cpp transcripts: "Buy 50 Amazon Limit 187.25 Good
 for the Day." was refused ("good for" matched the unsupported-instruction rule), and
 "Sell 500 TSLA limit 245, day." went to the LLM (~2 s) because "day" was an unexplained
@@ -462,6 +462,19 @@ Netflix, 286"), which was found on heldout (S2.4).
 *Accept:* `tif_account` ≥ 95% dev; DAY phrasings decided on the rule path; no
 per-category regression (`compare.mts`, McNemar p < 0.05); trap hallucinations 0;
 fast-path share not lower; unit tests for the phrases and the refusals.
+*Status 2026-12-22:* dev (347 cases, same cases before and after) 330 → 347 (17 fixed /
+0 broke, McNemar p = 1.5e-5); `tif_account` 37.0% → 100% (27/27, p = 1.5e-5); every
+other category unchanged (p = 1.0); traps 0/97; fast path 96.5% → 100%. Before, all
+17 DAY cases failed: 6 refused ("good for"), 9 went to the LLM (2–10 s) and drafted
+without the DAY that was said, 2 timed out on the LLM. Heldout (once): 99.1% (214/216),
+`tif_account` 12/12; vs the S2.4 heldout run (204 shared) 0 fixed / 0 broke; the two
+misses are still the bare trailing price. Also now refused: GTD, "good through", "until
+cancelled" (previously only reached the LLM). A pleasantry like "have a good day" goes
+to the LLM and is read as DAY, which is harmless because an unset TIF is sent as DAY.
+**Not fixed:** the bare trailing price ("…shares of Netflix, 286"): reading an unsignalled
+integer as a limit price invents the order type from position alone (it could as well be
+a second quantity or a garbled correction), and the only evidence is heldout, so tuning
+on it would spoil that split. Needs dev cases from real speech first.
 
 **S2.5 ⬜ [V1] Multi-order.** After S2.4. Segment the utterance into orders; each
 order becomes an independent draft or clarification; one failure doesn't block
@@ -837,4 +850,5 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-23 | S3.8 (final UI) | C structure + B style in `client/src/ui/final/`; variants A/B/C/classic, switcher, `VoiceOrderPanel`, old `DraftCard` and its helpers removed; one Playwright project again. Playwright 12/12, build + lint clean. Eight 1440×900 screenshots in `docs/ui-variants/final/` (empty, warning, dry run, clarification, uncertain, sign-in, enrollment, admin) |
 | 2026-12-22 | S3.6 (self-hosted STT, local) | `POST /api/transcribe` → whisper.cpp `whisper-server` `/inference`, audio in memory only. `transcribe.test` 41 against a fake whisper-server (auth, origin, 5 refused content types, magic-byte check, declared and streamed size limits, not configured / refused / 500 / bad JSON / timeout → `VOICE_UNAVAILABLE`, one attempt, public host refused, rate limit, audit has no audio or text; INV-11: fs write spies see no calls, private TMPDIR and server folder unchanged, no fs import on the path). Server jest 274 + 7 skipped in-memory, 281/281 on Postgres. Playwright 16/16: Chromium fake mic plays synthetic `e2e/fixtures/order-clip.wav`, posted body is 16 kHz mono 16-bit WAV with signal → transcript → ticket; Alt+V/Esc; whisper unavailable → error, typing works; empty transcript. Build + lint clean. Real whisper.cpp not yet tried |
 | 2026-12-22 | S3.6 real whisper check | Owner installed whisper-cpp + `ggml-base.en`. Real `whisper-server` heard "buy"→"by", "sell"→"Cell" (0/5 sides); added vocabulary-only `WHISPER_PROMPT` default → 6/6, silence/noise produce no order text. whisper ~0.1 s/clip; whisper→parser on 6 `say` clips: 4 rule-path drafts, 1 LLM draft (~2 s), "Nvidia"→"and video" → symbol clarification, "good for the day" refused (parser false reject, follow-up). Owner decision: voice stays local only, no whisper service on Render |
+| 2026-12-22 | S2.9 TIF phrases | Real whisper transcripts: "Buy 50 Amazon Limit 187.25 Good for the Day." refused, "Sell 500 TSLA limit 245, day." on the LLM path. New category `tif_account` (20 dev + 12 heldout generated, 8 handwritten dev; half whisper-style; 10 dev refusal cases); runner grades `timeInForce`. Dev before (ae590ac, 319 cases) 100%, `2026-12-23T02-36-09_…_dev.json`; dev with new cases on the old parser 95.1% (330/347), `tif_account` 37.0%, fast path 96.5%, `…T02-40-37_…_dev.json`. After (`…T02-42-34_…_dev.json`): 100% (347/347), 17 fixed / 0 broke (p = 1.5e-5), `tif_account` 100% (p = 1.5e-5), all other categories +0/−0 (p = 1.0), traps 0/97, fast path 100%, rule p95 < 1 ms. Heldout once (`…T02-43-15_…_heldout.json`): 99.1% (214/216), `tif_account` 12/12, vs S2.4 heldout 0 / 0 (p = 1.0); misses unchanged (bare trailing price, left open). `pipelineSourceHash` b0931a390434 → daf2888bf9c4; `nlpSourceHash` unchanged (249043ec72db, `services/nlp` untouched). 33 new test cases (`parser` 13, `pipeline` 19 incl. 11 refusal phrases, `parseRoute` 1: draft carries `timeInForce: DAY`, GTC refused and audited). Server jest 463 + 7 skipped in-memory, 470/470 on Postgres (`--runInBand`; parallel runs timed out in `freshStore` hooks while the machine was at load ~18 from other work, different tests each run, all passing serially), Playwright 16/16, build + lint clean |
 | 2026-12-22 | S4.6 (Rev 3: Render) | Docker image 382 MB (node:22-bookworm-slim, uid 1000 `node`); run against local Postgres: migrations `001`–`003` applied on boot, `/api/health` 200, `/` serves the client with page CSP (headless Chromium: sign-in page renders, Inter font loads, no CSP violations), `/api/auth/session` 401, `/api/nope` JSON 404, Google start without keys → 302 `/?signin_error=unavailable`, `npm run user … add` + `audit:verify` work in the container, `docker stop` → `server_stop` SIGTERM exit 0; refusals shown for Render + Silexx settings and non-localhost http. Server jest 247 + 7 skipped in-memory (14 new in `deploy.test.ts`, incl. `TRUST_PROXY=1` previously treated as an IP and never trusted), 254/254 on Postgres; Playwright 12/12; build + lint clean; Vite HTTPS opt-in served 200 with a test cert |
