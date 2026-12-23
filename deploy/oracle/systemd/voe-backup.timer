@@ -1,0 +1,13 @@
+# Runs voe-backup.service every night (S4.7). Times are the VM's clock (UTC).
+# Check it: systemctl list-timers voe-backup.timer
+[Unit]
+Description=Voice Order Entry: nightly PostgreSQL backup
+
+[Timer]
+# 07:30 UTC = 02:30 New York (winter) / 03:30 (summer), outside trading hours.
+OnCalendar=*-*-* 07:30:00 UTC
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

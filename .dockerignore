@@ -32,3 +32,5 @@ docker-compose.yml
 docker
 Dockerfile
 .dockerignore
+# Oracle deploy files (S4.7): not part of the image
+deploy
