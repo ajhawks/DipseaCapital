@@ -71,6 +71,13 @@ const INSTRUCTION_PATTERNS: readonly RegExp[] = [
 
 const CANCEL_RE = /\b(never ?mind|forget (it|that|about it)|cancel (that|it|this))\b/;
 
+/**
+ * Order instructions this release can't put on a draft. Drafting without them would
+ * silently drop part of what the trader said (INV-4), so the utterance is refused.
+ */
+const UNSUPPORTED_RE =
+  /\b(trailing|percent|worth|notional|gtc|good (till|til|until|for)|fill or kill|all or none|ioc|immediate or cancel|vwap|twap|after hours|pre ?market|extended hours|account|tomorrow|tonight|on the open|on the close|at the (open|close))\b|%/;
+
 const OPTIONS_RE =
   /\b(options?|strikes?|expir\w*|contracts?|calls|puts|weeklys?|weeklies)\b|\b\d+(\.\d+)?\s+(call|put)\b|\b(buy|sell) to (open|close)\b/;
 
@@ -310,6 +317,14 @@ export async function parseUtterance(
 
   if (OPTIONS_RE.test(text)) {
     return refusal('OPTIONS_UNSUPPORTED', 'Options orders are not supported yet. Nothing was drafted.');
+  }
+  const unsupported = UNSUPPORTED_RE.exec(text);
+  if (unsupported) {
+    return refusal(
+      'PARSE_FAILED',
+      `I heard "${unsupported[0]}", which can't be entered by voice yet. Nothing was drafted. Say the order without it, or enter it in Silexx directly.`,
+      { reason: 'UNSUPPORTED_INSTRUCTION' },
+    );
   }
   if (CANCEL_RE.test(text)) {
     return refusal('PARSE_FAILED', 'That sounded like the order was called off. Nothing was drafted.', { reason: 'CANCELLED_IN_SPEECH' });

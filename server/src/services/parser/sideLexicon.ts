@@ -37,14 +37,17 @@ const PHRASES: readonly (readonly [string, OrderSide])[] = [
   ['dump', 'SELL'],
   ['dump out of', 'SELL'],
   ['get rid of', 'SELL'],
-  ['get out of', 'SELL'],
   ['short', 'SELL'],
   ['go short', 'SELL'],
   ['offload', 'SELL'],
-  ['liquidate', 'SELL'],
-  ['trim', 'SELL'],
-  ['exit', 'SELL'],
+  ['take profit on', 'SELL'],
+  ['take profits on', 'SELL'],
+  ['take profit', 'SELL'],
+  ['take profits', 'SELL'],
 ];
+// Deliberately absent: "exit", "get out of", "liquidate", "trim", "close". They mean
+// sell for a long position but buy for a short one, so the side must be asked.
+
 
 const BY_LENGTH = [...PHRASES]
   .map(([p, side]) => [p.split(' '), side] as const)

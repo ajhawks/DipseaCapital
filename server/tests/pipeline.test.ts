@@ -157,6 +157,18 @@ describe('Core-scope refusals (no LLM)', () => {
     expect(order.side).toBe('SELL');
   });
 
+  it.each([
+    'sell 100 Apple with a trailing stop of 5 percent',
+    'buy 1000 dollars worth of Apple at market',
+    'buy 100 Apple at 190 good till cancelled',
+    'buy 100 Apple at market in my IRA account',
+    'buy 100 Apple at market tomorrow',
+  ])('refuses instructions a draft cannot hold instead of dropping them: "%s"', async (transcript) => {
+    noLlm();
+    const r = expectRefusal(await parseUtterance(transcript));
+    expect(r.audit).toEqual({ reason: 'UNSUPPORTED_INSTRUCTION' });
+  });
+
   it('refuses a called-off order', async () => {
     noLlm();
     expect(expectRefusal(await parseUtterance('buy 100 Apple at market, no wait, never mind')).refusal.code).toBe('PARSE_FAILED');

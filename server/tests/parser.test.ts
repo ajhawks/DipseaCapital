@@ -19,6 +19,14 @@ describe('side lexicon', () => {
     expect(findSideMentions(words('get rid of 100 Apple'))).toEqual([{ start: 0, end: 3, phrase: 'get rid of', side: 'SELL' }]);
   });
 
+  it('"take profit" is a sell, not "take" = buy', () => {
+    expect(lexiconSide(words('take profit on 100 Apple at 200'))).toBe('SELL');
+  });
+
+  it.each(['exit', 'liquidate', 'trim'])('"%s" has no side (long or short?) so it is asked', (verb) => {
+    expect(lexiconSide(words(`${verb} 100 Apple at market`))).toBeUndefined();
+  });
+
   it('is case-insensitive', () => {
     expect(lexiconSide(words('BUY 100 AAPL'))).toBe('BUY');
   });
