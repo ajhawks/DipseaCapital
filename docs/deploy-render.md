@@ -11,8 +11,11 @@ What the hosted app does **not** do:
 - **It never connects to Silexx.** `SILEXX_MODE=off`, and the server refuses to
   start on Render if any Silexx credential or host is set.
 - **It never submits orders.** It only creates drafts.
-- **It doesn't use the local language model** (ADR 001). `ENABLE_NLP=false`, so
-  parsing uses the built-in rule-based parser.
+- **It doesn't use the local language model** (ADR 001). Typical orders are
+  read by the built-in rules; wording that would need the model gets "parsing
+  service unavailable". `LLM_BASE_URL` must be unset (or loopback).
+- **No voice on the hosted app** (owner decision 2026-12-22: whisper stays on
+  the Mac, no paid whisper service). The mic says "voice unavailable"; typing works.
 
 ---
 
@@ -147,7 +150,7 @@ It refuses when any of these is true:
 - `ALLOWED_ORIGINS` doesn't include `PUBLIC_URL`.
 - `COOKIE_SECURE=false`.
 - On Render only: `SILEXX_MODE` isn't `off`, a Silexx credential or host is
-  set, or `ENABLE_NLP=true`.
+  set, or `LLM_BASE_URL` points anywhere other than loopback.
 
 ### Rollback
 

@@ -21,7 +21,6 @@ const RENDER_OK: NodeJS.ProcessEnv = {
   RENDER_EXTERNAL_URL: 'https://voe.onrender.com',
   DATABASE_URL: 'postgres://u:p@db/voe',
   SILEXX_MODE: 'off',
-  ENABLE_NLP: 'false',
 };
 
 const withDefaults = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
@@ -91,14 +90,23 @@ describe('production config', () => {
         SILEXX_MODE: 'live',
         SILEXX_PASSWORD: 'hunter2-secret',
         SILEXX_HOST: 'h',
-        ENABLE_NLP: 'true',
+        LLM_BASE_URL: 'https://api.example.com/v1',
       }),
     );
     const text = problems.join('\n');
     expect(text).toMatch(/SILEXX_MODE must be off/);
     expect(text).toMatch(/SILEXX_PASSWORD, SILEXX_HOST/);
-    expect(text).toMatch(/ENABLE_NLP/);
+    expect(text).toMatch(/LLM_BASE_URL must be unset or loopback/);
     expect(text).not.toContain('hunter2-secret');
+  });
+
+  it('allows an unset or loopback LLM_BASE_URL on Render, refuses any other host', () => {
+    for (const ok of [undefined, 'http://localhost:11434/v1', 'http://127.0.0.1:11434/v1', 'http://[::1]:11434/v1'])
+      expect(productionConfigProblems(withDefaults({ ...RENDER_OK, LLM_BASE_URL: ok }))).toEqual([]);
+    for (const bad of ['http://10.0.0.5:11434/v1', 'https://llm.internal/v1', 'not a url'])
+      expect(productionConfigProblems(withDefaults({ ...RENDER_OK, LLM_BASE_URL: bad })).join()).toMatch(
+        /LLM_BASE_URL must be unset or loopback/,
+      );
   });
 
   it('warns (does not refuse) when Google sign-in is not configured', () => {

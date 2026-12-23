@@ -100,10 +100,13 @@ export function productionConfigProblems(env: Env = process.env): string[] {
     const present = SILEXX_SECRETS.filter((k) => env[k]);
     if (present.length > 0)
       problems.push(`Silexx settings must not be set on Render: ${present.join(', ')}.`);
-    // ADR 001: the language model runs on a local machine only; the hosted app uses the regex parser.
-    if (env['ENABLE_NLP'] === 'true')
+    // ADR 001: the language model runs on a local machine only. On Render the
+    // rule-based fast path drafts typical orders; anything needing the model gets
+    // "parsing service unavailable". Never point hosting at a remote model.
+    const llm = env['LLM_BASE_URL']?.trim();
+    if (llm && !isLoopbackUrl(llm))
       problems.push(
-        'ENABLE_NLP must be false on Render: the local model (ADR 001) is not reachable from hosting.',
+        'LLM_BASE_URL must be unset or loopback on Render: the language model is local only (ADR 001).',
       );
   }
 
@@ -139,4 +142,13 @@ export function parseTrustProxy(value: string | undefined): number | boolean | s
   if (v === 'true') return true;
   if (v === 'false') return false;
   return v;
+}
+
+function isLoopbackUrl(raw: string): boolean {
+  try {
+    const host = new URL(raw).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return host === 'localhost' || host === '::1' || /^127\./.test(host);
+  } catch {
+    return false;
+  }
 }

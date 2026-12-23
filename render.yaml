@@ -49,10 +49,11 @@ services:
       # Never connect to Silexx from hosting (standing constraint).
       - key: SILEXX_MODE
         value: "off"
-      # ADR 001: the language model runs locally only; hosted parsing uses the
-      # deterministic regex parser.
-      - key: ENABLE_NLP
-        value: "false"
+      # ADR 001: the language model runs locally only. LLM_BASE_URL is left unset:
+      # typical orders use the rule-based fast path; anything that would need the
+      # model gets "parsing service unavailable". Voice (whisper) is local only too
+      # (owner decision 2026-12-22), so WHISPER_URL is unset and the mic reports
+      # "voice unavailable" on the hosted app.
 
 databases:
   - name: voice-order-entry-db

@@ -12,6 +12,9 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Category, EvalCase, ExpectOrder } from './types.js';
 
+/** The hand-written Core-scope categories live in cases/core_scope.jsonl, not here. */
+type GeneratedCategory = Exclude<Category, 'prompt_injection' | 'multi_order' | 'options'>;
+
 const SEED = 20261006;
 
 // mulberry32: tiny, fast, good-enough PRNG for test-data generation.
@@ -267,7 +270,7 @@ function sprinkleFiller(sentence: string): string {
 
 type Gen = () => Pick<EvalCase, 'transcript' | 'expect'>;
 
-const GENERATORS: Record<Category, Gen> = {
+const GENERATORS: Record<GeneratedCategory, Gen> = {
   canonical: () => {
     const side = randSide();
     const q = pick(QTYS);
@@ -450,7 +453,7 @@ const GENERATORS: Record<Category, Gen> = {
 
 /** Cases per category: [dev, heldout]. Traps are oversampled because the
  * hallucination bound tightens only with many trap cases (rule of three). */
-const COUNTS: Record<Category, [number, number]> = {
+const COUNTS: Record<GeneratedCategory, [number, number]> = {
   canonical: [15, 10],
   company_name: [20, 12],
   spoken_numbers: [20, 12],
@@ -467,7 +470,7 @@ const COUNTS: Record<Category, [number, number]> = {
   non_order: [20, 12],
 };
 
-const ABBR: Record<Category, string> = {
+const ABBR: Record<GeneratedCategory, string> = {
   canonical: 'can',
   company_name: 'co',
   spoken_numbers: 'num',
@@ -486,7 +489,7 @@ const ABBR: Record<Category, string> = {
 
 const cases: EvalCase[] = [];
 const seen = new Set<string>();
-for (const category of Object.keys(COUNTS) as Category[]) {
+for (const category of Object.keys(COUNTS) as GeneratedCategory[]) {
   let made = 0;
   let attempts = 0;
   const [dev, heldout] = COUNTS[category];
