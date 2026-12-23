@@ -46,7 +46,24 @@ export type ApiErrorCode =
   | 'FORBIDDEN_ORIGIN'
   | 'FORBIDDEN'
   | 'SIGNIN_UNAVAILABLE'
+  | 'VOICE_UNAVAILABLE'
+  | 'AUDIO_TOO_LARGE'
+  | 'UNSUPPORTED_AUDIO'
   | 'SERVER_ERROR';
+
+/**
+ * POST /api/transcribe (S3.6): the body is the audio itself (audio/wav from the
+ * browser, 16 kHz mono). The audio is transcribed in memory by the local
+ * whisper.cpp service and never stored (INV-11).
+ */
+export interface TranscribeResponse {
+  /** What was heard; may be empty if nothing intelligible was said. */
+  text: string;
+  /** Length of the clip, when the server could read it from the WAV header. */
+  audioMs?: number;
+  /** Time spent in the speech-to-text service. */
+  latencyMs: number;
+}
 
 export interface ApiError {
   error: string;

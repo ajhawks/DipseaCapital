@@ -23,5 +23,8 @@ function makeRateLimitHandler(windowMs: number, max: number) {
 /** 10 requests per minute per user on POST /api/parse */
 export const parseRateLimiter = makeRateLimitHandler(60 * 1000, 10);
 
+/** 20 clips per minute per user on POST /api/transcribe (each one is a whisper.cpp run) */
+export const transcribeRateLimiter = makeRateLimitHandler(60 * 1000, 20);
+
 /** 5 requests per minute per user on POST /api/draft */
 export const draftRateLimiter = makeRateLimitHandler(60 * 1000, 5);
