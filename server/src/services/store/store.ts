@@ -9,7 +9,7 @@ import type { Store } from './types.js';
  * in production so a misconfigured deploy can't silently lose drafts and audit.
  */
 
-export type { DraftFilter, HandoffAttemptRecord, HandoffAttemptRepo, KillSwitch, SessionRecord, SessionStage, Store, StoredDraft, StoredUser, Tx } from './types.js';
+export type { DraftFilter, HandoffAttemptRecord, HandoffAttemptRepo, KillSwitch, OAuthStateRecord, OAuthStateRepo, SessionRecord, SessionStage, Store, StoredDraft, StoredUser, Tx } from './types.js';
 export { MemoryStore } from './memoryStore.js';
 export { PgStore } from './pgStore.js';
 

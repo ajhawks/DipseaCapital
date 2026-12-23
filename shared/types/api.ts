@@ -44,6 +44,8 @@ export type ApiErrorCode =
   | 'INVALID_CODE'
   | 'ACCOUNT_LOCKED'
   | 'FORBIDDEN_ORIGIN'
+  | 'FORBIDDEN'
+  | 'SIGNIN_UNAVAILABLE'
   | 'SERVER_ERROR';
 
 export interface ApiError {
@@ -112,24 +114,40 @@ export interface SilexxRequestPreview {
   refusal?: string;
 }
 
-export interface LoginRequest {
-  username: string;
-  password: string;
-}
-
 /**
- * After a correct password: `mfa` asks for an authenticator code; `enroll` shows a
- * QR code to scan first (the secret is also given for manual entry).
+ * After Google sign-in (S4.1): `mfa` asks for an authenticator code; `enroll`
+ * shows a QR code to scan first (the secret is also given for manual entry).
  */
-export interface LoginResponse {
+export interface PendingSignIn {
   next: 'mfa' | 'enroll';
+  email: string;
   enrollment?: { qrDataUrl: string; secret: string };
 }
 
 export interface MfaRequest {
+  /** A 6-digit authenticator code, or a one-time backup code. */
   code: string;
 }
 
 export interface SessionResponse {
   userId: string;
+  isAdmin: boolean;
+  /** One-time backup codes, returned once right after authenticator enrollment. */
+  backupCodes?: string[];
+}
+
+/** A user as the admin page shows it. No secrets. */
+export interface AdminUser {
+  email: string;
+  isAdmin: boolean;
+  enrolled: boolean;
+  locked: boolean;
+  disabled: boolean;
+  createdAt: string;
+  lastSignInAt?: string;
+}
+
+/** Every admin change carries a fresh authenticator code (step-up). */
+export interface StepUp {
+  code: string;
 }

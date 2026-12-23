@@ -6,6 +6,7 @@ import type { OrderFields } from '@silexx/shared';
 import { verifyChain } from '../src/services/audit/chain.js';
 import { createSession } from '../src/services/auth/sessions.js';
 import { confirmDraft, createDrafts, editDraft } from '../src/services/drafts/draftService.js';
+import { MIGRATIONS } from '../src/services/store/migrations.js';
 import { PgStore, prepareStore, setStore } from '../src/services/store/store.js';
 import { closeStores, freshStore, usingPostgres } from './helpers/store.js';
 
@@ -102,6 +103,6 @@ d('PostgreSQL store', () => {
 
   it('applies migrations once; a second run is a no-op', async () => {
     expect(await prepareStore(store)).toEqual([]);
-    expect((await store.pool.query('SELECT id FROM schema_migrations')).rows).toEqual([{ id: '001_init' }, { id: '002_handoff_attempts' }]);
+    expect((await store.pool.query('SELECT id FROM schema_migrations')).rows).toEqual(MIGRATIONS.map((m) => ({ id: m.id })));
   });
 });

@@ -28,6 +28,8 @@ interface MockOptions {
   availability?: Json;
   /** Start signed out, to drive the sign-in screens. */
   signedOut?: boolean;
+  /** Make Google sign-in come back refused with this reason (e.g. wrong_domain). */
+  googleRefusal?: string;
 }
 
 interface MockApi {
@@ -38,10 +40,14 @@ interface MockApi {
 
 async function mockApi(page: Page, opts: MockOptions = {}): Promise<MockApi> {
   let signedIn = !opts.signedOut;
+  // Someone who starts signed in has enrolled an authenticator before.
+  let enrolled = !opts.signedOut;
+  let pending: 'mfa' | 'enroll' | null = null;
   const api: MockApi = { calls: [], endSession: () => (signedIn = false) };
   const drafts = new Map<string, Json>();
   let seq = 0;
   const unauthorized = { status: 401, json: { error: 'Your session has ended. Sign in again; your drafts are saved.', code: 'UNAUTHORIZED' } };
+  const EMAIL = 'e2e-trader@dipseacapital.com';
 
   await page.route('**/api/**', async (route: Route) => {
     const req = route.request();
@@ -50,17 +56,28 @@ async function mockApi(page: Page, opts: MockOptions = {}): Promise<MockApi> {
     const path = url.pathname;
     api.calls.push(`${req.method()} ${path}`);
 
-    if (path === '/api/auth/session') return route.fulfill(signedIn ? { json: { userId: 'e2e-trader' } } : unauthorized);
-    if (path === '/api/auth/login') {
-      if (body['password'] !== 'a perfectly long password') {
-        return route.fulfill({ status: 401, json: { error: 'Invalid username or password.', code: 'UNAUTHORIZED' } });
-      }
-      return route.fulfill({ json: { next: 'enroll', enrollment: { qrDataUrl: 'data:image/png;base64,iVBORw0KGgo=', secret: 'JBSWY3DPEHPK3PXP' } } });
+    if (path === '/api/auth/session') return route.fulfill(signedIn ? { json: { userId: 'e2e-trader', isAdmin: false } } : unauthorized);
+    // Google's round trip, collapsed: the server would redirect to Google and back.
+    if (path === '/api/auth/google/start') {
+      if (opts.googleRefusal) return route.fulfill({ status: 302, headers: { location: `/?signin_error=${opts.googleRefusal}` } });
+      pending = enrolled ? 'mfa' : 'enroll';
+      return route.fulfill({ status: 302, headers: { location: '/' } });
+    }
+    if (path === '/api/auth/pending') {
+      if (!pending) return route.fulfill({ status: 401, json: { error: 'Your sign-in timed out.', code: 'SESSION_EXPIRED' } });
+      return route.fulfill({
+        json: pending === 'enroll'
+          ? { next: 'enroll', email: EMAIL, enrollment: { qrDataUrl: 'data:image/png;base64,iVBORw0KGgo=', secret: 'JBSWY3DPEHPK3PXP' } }
+          : { next: 'mfa', email: EMAIL },
+      });
     }
     if (path === '/api/auth/mfa') {
       if (body['code'] !== '123456') return route.fulfill({ status: 401, json: { error: 'That code is not valid.', code: 'INVALID_CODE' } });
+      const firstTime = pending === 'enroll';
       signedIn = true;
-      return route.fulfill({ json: { userId: 'e2e-trader' } });
+      enrolled = true;
+      pending = null;
+      return route.fulfill({ json: { userId: 'e2e-trader', isAdmin: false, ...(firstTime ? { backupCodes: ['aaaa-bbbb-cccc', 'dddd-eeee-ffff'] } : {}) } });
     }
     if (path === '/api/auth/logout') {
       signedIn = false;
@@ -338,17 +355,12 @@ test('cancel: the draft disappears and nothing is handed off', async ({ page }) 
   expect(api.calls.some((c) => c.endsWith('/handoff'))).toBe(false);
 });
 
-test('sign-in: password → authenticator enrollment → app; wrong code is refused', async ({ page }) => {
+test('sign-in: Google → authenticator enrollment → backup codes → app; wrong code is refused', async ({ page }) => {
   await mockApi(page, { signedOut: true });
   await page.goto('/');
-  await page.getByLabel('Username').fill('amogh');
-  await page.getByLabel('Password').fill('wrong password');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('alert')).toContainText('Invalid username or password');
-
-  await page.getByLabel('Password').fill('a perfectly long password');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('link', { name: 'Sign in with Google' }).click();
   await expect(page.getByAltText('Authenticator setup QR code')).toBeVisible();
+  await expect(page.getByText('e2e-trader@dipseacapital.com')).toBeVisible();
 
   await page.getByLabel('6-digit code').fill('000000');
   await page.getByRole('button', { name: 'Verify' }).click();
@@ -356,8 +368,20 @@ test('sign-in: password → authenticator enrollment → app; wrong code is refu
 
   await page.getByLabel('6-digit code').fill('123456');
   await page.getByRole('button', { name: 'Verify' }).click();
+  // Backup codes are shown once, before entering the app.
+  await expect(page.getByRole('list', { name: 'Backup codes' })).toContainText('aaaa-bbbb-cccc');
+  await page.getByRole('button', { name: /saved these codes/ }).click();
   await expect(page.getByLabel('Order text')).toBeVisible();
-  await expect(page.getByText('e2e-trader')).toBeVisible();
+  await expect(page.getByText('e2e-trader', { exact: true })).toBeVisible();
+});
+
+test('sign-in: a non-company Google account is turned away with a clear reason', async ({ page }) => {
+  await mockApi(page, { signedOut: true, googleRefusal: 'wrong_domain' });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Sign in with Google' }).click();
+  await expect(page.getByRole('alert')).toContainText('Dipsea Capital Google account');
+  await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
+  await expect(page.getByLabel('Order text')).toHaveCount(0);
 });
 
 test('session ends mid-review → back to sign-in with notice; drafts are still there after signing in', async ({ page }) => {
@@ -372,10 +396,8 @@ test('session ends mid-review → back to sign-in with notice; drafts are still 
   await expect(page.getByRole('status')).toContainText('Your drafts are saved');
   expect(api.calls.filter((c) => c.endsWith('/confirm'))).toHaveLength(1); // refused by the server, not retried
 
-  await page.getByLabel('Username').fill('e2e-trader');
-  await page.getByLabel('Password').fill('a perfectly long password');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('6-digit code').fill('123456');
+  await page.getByRole('link', { name: 'Sign in with Google' }).click();
+  await page.getByLabel('Code from your authenticator app').fill('123456');
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page.getByTestId('draft-badge')).toHaveText('Awaiting confirmation');
 });

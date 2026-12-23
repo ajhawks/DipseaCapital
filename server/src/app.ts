@@ -3,6 +3,7 @@ import { authMiddleware } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { originCheck, securityHeaders } from './middleware/security.js';
+import adminRouter from './routes/admin.js';
 import authRouter from './routes/auth.js';
 import healthRouter from './routes/health.js';
 import parseRouter from './routes/parse.js';
@@ -26,6 +27,7 @@ export function createApp(): express.Express {
   app.use('/api/auth', authRouter);
   app.use('/api/parse', authMiddleware, parseRouter);
   app.use('/api/drafts', authMiddleware, draftsRouter);
+  app.use('/api/admin', authMiddleware, adminRouter);
 
   // Error handler must be registered last
   app.use(errorHandler);

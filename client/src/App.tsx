@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import VoiceOrderPanel from './components/VoiceOrderPanel.tsx';
+import AdminPage from './components/AdminPage.tsx';
 import SignIn from './components/SignIn.tsx';
 import { MicIcon } from './components/icons.tsx';
 import { fetchSession, logout, setSessionEndedHandler } from './services/api';
@@ -12,14 +13,19 @@ function BrandMark() {
   );
 }
 
-type Auth = { kind: 'checking' } | { kind: 'signedOut'; notice: string | null } | { kind: 'signedIn'; userId: string };
+type Auth = { kind: 'checking' } | { kind: 'signedOut'; notice: string | null } | { kind: 'signedIn'; userId: string; isAdmin: boolean };
 
 export default function App() {
   const [auth, setAuth] = useState<Auth>({ kind: 'checking' });
+  const [page, setPage] = useState<'orders' | 'admin'>(() => (window.location.pathname === '/admin' ? 'admin' : 'orders'));
+  const go = (p: 'orders' | 'admin') => {
+    window.history.pushState(null, '', p === 'admin' ? '/admin' : '/');
+    setPage(p);
+  };
 
   const checkSession = useCallback(() => {
     fetchSession()
-      .then((s) => setAuth({ kind: 'signedIn', userId: s.userId }))
+      .then((s) => setAuth({ kind: 'signedIn', userId: s.userId, isAdmin: s.isAdmin }))
       .catch(() => setAuth({ kind: 'signedOut', notice: null }));
   }, []);
 
@@ -49,6 +55,8 @@ export default function App() {
     );
   }
 
+  if (page === 'admin' && auth.isAdmin) return <AdminPage me={auth.userId} onBack={() => go('orders')} />;
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100 via-slate-50 to-blue-50 antialiased">
       <header className="sticky top-0 z-10 bg-slate-900 shadow-md">
@@ -75,6 +83,15 @@ export default function App() {
       <main className="px-6 py-10">
         <VoiceOrderPanel />
       </main>
+      {auth.isAdmin && (
+        <button
+          type="button"
+          onClick={() => go('admin')}
+          className="fixed bottom-3 right-3 z-50 rounded-full bg-black/70 px-3 py-1.5 text-xs font-medium text-white shadow-lg hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white"
+        >
+          Admin
+        </button>
+      )}
     </div>
   );
 }

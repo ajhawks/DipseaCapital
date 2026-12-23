@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { buildRow, type AuditData, type AuditEvent, type AuditRow } from '../audit/chain.js';
-import type { HandoffAttemptRecord, HandoffAttemptRepo, KillSwitch, SessionRecord, SessionRepo, SessionStage, Store, StoredDraft, StoredUser, Tx } from './types.js';
+import type { HandoffAttemptRecord, HandoffAttemptRepo, KillSwitch, OAuthStateRecord, OAuthStateRepo, SessionRecord, SessionRepo, SessionStage, Store, StoredDraft, StoredUser, Tx } from './types.js';
 
 /**
  * PostgreSQL store (S1.7, D3a).
@@ -205,6 +205,25 @@ export class PgStore implements Store {
       );
     },
   };
+
+  readonly oauthStates: OAuthStateRepo = {
+    put: async (id, record) => {
+      await this.pool.query('INSERT INTO oauth_states (id_hash, doc, created_at) VALUES ($1, $2, $3)', [
+        hashSessionId(id),
+        JSON.stringify(record),
+        record.createdAt,
+      ]);
+    },
+    take: async (id) => {
+      const r = await this.pool.query<{ doc: OAuthStateRecord }>('DELETE FROM oauth_states WHERE id_hash = $1 RETURNING doc', [hashSessionId(id)]);
+      return r.rows[0]?.doc;
+    },
+  };
+
+  async listUsers(): Promise<StoredUser[]> {
+    const r = await this.pool.query<{ doc: StoredUser }>('SELECT doc FROM users ORDER BY id');
+    return r.rows.map((row) => row.doc);
+  }
 
   async close(): Promise<void> {
     await this.pool.end();

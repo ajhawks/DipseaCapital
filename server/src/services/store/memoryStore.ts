@@ -3,6 +3,8 @@ import {
   matchesFilter,
   type HandoffAttemptRecord,
   type HandoffAttemptRepo,
+  type OAuthStateRecord,
+  type OAuthStateRepo,
   type KillSwitch,
   type SessionRecord,
   type SessionRepo,
@@ -29,6 +31,7 @@ export class MemoryStore implements Store {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly sessionMap = new Map<string, SessionRecord>();
   private readonly attemptMap = new Map<string, HandoffAttemptRecord>();
+  private readonly oauthMap = new Map<string, OAuthStateRecord>();
   failNextAudit = false;
 
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -110,6 +113,21 @@ export class MemoryStore implements Store {
       this.attemptMap.set(key, structuredClone(record));
     },
   };
+
+  readonly oauthStates: OAuthStateRepo = {
+    put: async (id, record) => {
+      this.oauthMap.set(id, { ...record });
+    },
+    take: async (id) => {
+      const r = this.oauthMap.get(id);
+      this.oauthMap.delete(id);
+      return r;
+    },
+  };
+
+  async listUsers(): Promise<StoredUser[]> {
+    return Object.values(this.state.users).map((u) => structuredClone(u));
+  }
 
   async close(): Promise<void> {}
 }
