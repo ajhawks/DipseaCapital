@@ -473,7 +473,7 @@ text entry stays usable. If D2 slips, Core ships text-only and this becomes the
 first V1 item.
 *Accept:* e2e with a fixture clip; a test asserts no audio file is persisted.
 
-**S3.8 ⬜ [Core, added Revision 3] UI variants.** After S3.1. Three designs on the
+**S3.8 ✅ [Core, added Revision 3] UI variants.** After S3.1. Three designs on the
 same API, switchable with `?ui=a|b|c`: A dense dark trading terminal, B clean
 cards, C voice-first split screen (transcript left, ticket right). Each keeps the
 safety UI (draft-only warning, readback sentence, explicit confirm never
@@ -481,6 +481,15 @@ auto-focused, R-VERIFY state copy, session-ended notice). The owner picks one; t
 other two are deleted.
 *Accept:* the full Playwright suite passes against each variant; screenshots of all
 three for the choice; after the choice only one remains.
+*Status 2026-12-23:* owner chose C's structure (voice-first split screen,
+utterance↔ticket `#n` linking) in B's visual style (light, calm cards, indigo
+accent, 4-step stepper). Built as `client/src/ui/final/`; A, B, C, classic and
+the switcher are deleted; sign-in and admin restyled to match. Comparison
+screenshots kept in `docs/ui-variants/{a,b,c}`, final in `docs/ui-variants/final/`
+(see §9).
+*Follow-up (owner, 2026-12-22, deferred to end of build):* ticket UI bugs: ticket
+cards are too big, and cards don't fit/overlap correctly when several are open.
+Fix at the end; no design changes.
 
 **S3.7 ⬜ [V1] Voice corrections to existing drafts.** After S3.1, S2.4.
 "Make that 200" applies to the only open draft or asks which; never edits several.
@@ -753,3 +762,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-23 | S1.7 | Postgres store (pg 8.23.1, migration `001_init`). Server jest 112/112 in-memory and 112/112 + 7 Postgres-only on Postgres 16; mutation check: removing the advisory lock breaks the concurrent-chain test. Playwright 10/10, build + lint clean. Live: migrations applied on boot, sign-in → draft → restart → session and draft survive; `audit:verify` ok (9 rows); `DELETE FROM audit_log` refused |
 | 2026-12-23 | S1.7 + S5.2a merge | Silexx adapter on the async Postgres store; attempt record persisted (`002_handoff_attempts`). Server jest 221 + 7 skipped in-memory, 228/228 on Postgres; restart-persistence test fails when the saved record is hidden (mutation check). Playwright 11/11, build + lint clean |
 | 2026-12-23 | S4.1 (Google + TOTP) | openid-client 6.9.1; migration `003_google_signin`. auth.test 34 (mock OIDC: PKCE/state/nonce, 4 wrong-domain cases, allowlist, Google-account binding, single-use callback, replay, backup code once, lockout, step-up admin, reset/disable end sessions, no secrets in audit). Server jest 233 + 7 skipped in-memory (×3 runs), 240/240 on Postgres. Playwright 12/12 (Google flow, wrong-domain message, session expiry). Live through Vite proxy with mock provider: start → callback → enroll → 10 backup codes → drafts 200; Gmail → `wrong_domain`. Real Google not yet tried |
+| 2026-12-23 | S3.8 (final UI) | C structure + B style in `client/src/ui/final/`; variants A/B/C/classic, switcher, `VoiceOrderPanel`, old `DraftCard` and its helpers removed; one Playwright project again. Playwright 12/12, build + lint clean. Eight 1440×900 screenshots in `docs/ui-variants/final/` (empty, warning, dry run, clarification, uncertain, sign-in, enrollment, admin) |
