@@ -453,7 +453,6 @@ export default function Workspace({ userId, onSignOut }: WorkspaceProps) {
               />
             </div>
           </div>
-          <p className="mt-auto text-xs text-stone-500">Audio is never saved: it is turned into words on the firm’s own server and discarded. Only the words are kept, on this screen, until you reload.</p>
         </section>
 
         {/* ── right: what it made ── */}
