@@ -376,7 +376,7 @@ second call.
 
 ### Phase 2: Parsing pipeline (needs the eval first)
 
-**S2.1 ⬜ [Core] Eval covers the real pipeline + missing categories.** After S1.1.
+**S2.1 🔄 [Core] Eval covers the real pipeline + missing categories.** After S1.1.
 The runner calls the same `parseUtterance()` entry point the route uses. The source
 hash covers all pipeline files. Add harness unit tests (was M1.6). Write
 **before** the features: `prompt_injection`, `stop_limit`, `tif_account`,
@@ -386,20 +386,35 @@ to the full expectation.
 *Groundwork:* M1.1–M1.5 (harness, CIs, compare, stratified split) are done.
 *Accept:* new baseline recorded with the new categories; `DESIGN_DOC.md`'s dataset
 claim is now true; benchmark hardware documented in `server/eval/README.md`.
+*Status 2026-12-23:* done as far as S2.2–S2.4 needed it: the runner calls
+`parseUtterance()`; `pipelineSourceHash` covers `services/{nlp,normalize,parser,symbols}`;
+`prompt_injection`, `multi_order`, `options` added (`cases/core_scope.jsonl`, 10 dev +
+10 heldout each); new baseline recorded (§9); hardware documented. **Open:** categories
+`stop_limit`, `tif_account`, `llm_lexicon_conflict`; harness unit tests (M1.6); the
+`DESIGN_DOC.md` dataset claim (now 523 cases) is outside this task's edit scope.
 
-**S2.2 ⬜ [Core] Deterministic normalization.** After S2.1.
+**S2.2 ✅ [Core] Deterministic normalization.** After S2.1.
 Spoken numbers and price idioms ("one ninety five fifty", "and a quarter"),
 spelled tickers ("A A P L"), filler removal, corrections ("no wait", "make that")
 that change only the corrected field.
 *Accept:* unit tests per idiom; `correction` ≥ 90%, `filler` ≥ 95% on dev; no
 significant regression elsewhere (`compare.mts`).
+*Status 2026-12-23:* `tests/normalize.test.ts` (43 cases, one per idiom). Dev after
+S2.2 alone: `correction` 100% (17/17), `filler` **92.3% (12/13), target missed at
+this step** (the model returned no side for "unload"); `filler` reaches 100% once the
+lexicon decides the side (S2.3) and stays 100% at S2.4. No category regressed
+significantly (lowest per-category p = 1.0). See §9.
 
-**S2.3 ⬜ [Core] Side lexicon + disagreement rule.** After S2.2.
+**S2.3 ✅ [Core] Side lexicon + disagreement rule.** After S2.2.
 Code decides the side from a verb lexicon. If the LLM's side disagrees, return a
 clarification and audit the conflict (never pick one).
 *Accept:* `side_lexicon` ≥ 95% dev; trap hallucinations stay 0.
+*Status 2026-12-23:* `side_lexicon` 76% → 100% (25/25, p = 0.031); traps 0/97.
+Disagreement → `LOW_CONFIDENCE` clarification on `side`, audited as `SIDE_CONFLICT`
+with both sides (tested in `pipeline.test.ts` and over HTTP in `parseRoute.test.ts`).
+Position-dependent verbs (exit, liquidate, trim) are left out so the side is asked.
 
-**S2.4 ⬜ [Core] Unified pipeline + fast path + schema-constrained LLM.** After S2.3.
+**S2.4 ✅ [Core] Unified pipeline + fast path + schema-constrained LLM.** After S2.3.
 normalize → deterministic parse → (fully resolved? skip LLM) → LLM with
 `response_format: json_schema` → resolve symbols → validate → drafts. Delete
 `ENABLE_NLP`. LLM unreachable → clear "parsing service unavailable" error; drafts
@@ -409,6 +424,15 @@ must appear in the utterance). Several orders in one utterance → the Core refu
 *Accept:* fast-path hit rate and per-path p50/p95 reported; 0 malformed-output
 failures on a full dev run; `prompt_injection` 100%; `multi_order` and `options`
 refused 100%.
+*Status 2026-12-23:* fast path 100% of dev (319/319) and heldout (204/204), rule path
+p50/p95 < 1 ms; LLM path measured with `--force-llm` (287 model calls on dev): p50
+2.86 s / p95 4.07 s, **0 malformed outputs**; `prompt_injection` 10/10, `multi_order`
+10/10, `options` 10/10 (dev and heldout). `ENABLE_NLP` and the regex parser deleted;
+unreachable model → 503 `PARSER_UNAVAILABLE`, no fallback, fast path keeps working.
+Caveats: the dataset is templated, so real speech will reach the LLM far more often
+than 0%; heldout found one gap (a bare trailing price, "…shares of Netflix, 286", is
+refused as multi-order: safe, but a false reject), left unfixed because it was found
+on heldout. `docs/adr/001` still mentions `ENABLE_NLP` (outside this task's scope).
 
 **S2.7 ⬜ [Core] Latency + model choice → ADR 003** (was M2.8/M2.9). After S2.4.
 Shrink the prompt; compare 2–3 local models and quantizations on accuracy and p95.
@@ -719,6 +743,13 @@ Done before this plan and not repeated here: M1.1–M1.5 (commits `42adc55`,
 | v1 | `42adc55` | heldout | 66 | 80.3% | 0.0% | 21.7% | 0/1 | 2.37 s / 2.81 s |
 | v2 | `d7ceaaf`+ | dev | 289 | 94.5% [91.2–96.6] | 0/97 [0–3.8] | 8.4% [5.1–13.6] | 14/14 | 2.59 s / 3.96 s |
 | v2 | `d7ceaaf`+ | heldout | 174 | 94.3% [89.8–96.9] | 0/57 [0–6.3] | 5.2% [2.2–11.5] | 10/10 | 2.65 s / 3.86 s |
+| v2 re-run (pre-S2) | `6a91e8c` | dev | 289 | 94.5% [91.2–96.6] | 0/97 [0–3.8] | 8.4% [5.1–13.6] | 14/14 | 4.16 s / 6.49 s |
+| S2.1 baseline | `d931e10` | dev | 319 | 88.4% [84.4–91.5] | 0/97 [0–3.8] | 12.6% [8.4–18.5] | 14/14 | 3.80 s / 6.77 s |
+| S2.2 | `7f0e330` | dev | 319 | 90.3% [86.5–93.1] | 0/97 [0–3.8] | 10.8% [6.9–16.4] | 14/14 | 3.40 s / 4.76 s |
+| S2.3 | `7a33d94` | dev | 319 | 93.1% [89.8–95.4] | 0/97 [0–3.8] | 4.2% [2.0–8.4] | 14/14 | 2.84 s / 4.03 s |
+| S2.4 | `3cb57b7` | dev | 319 | 100% [98.8–100] | 0/97 [0–3.8] | 0.0% [0–2.2] | 14/14 | < 1 ms / < 1 ms (all fast path) |
+| S2.4 `--force-llm` | `3cb57b7` | dev | 319 | 100% [98.8–100] | 0/97 [0–3.8] | 0.0% [0–2.2] | 14/14 | LLM path 2.86 s / 4.07 s |
+| **S2.4** | `3cb57b7` | **heldout** | 204 | **99.0% [96.5–99.7]** | 0/57 [0–6.3] | 2.1% [0.6–7.2] | 10/10 | < 1 ms / < 1 ms (all fast path) |
 
 v2 runs used nlp source hash `df3682169930` (unchanged since v1); `+` = run on the
 then-uncommitted M1.2–M1.4 eval changes. The jump from v1 is the dataset, not the
@@ -748,4 +779,8 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-22 | S4.1 (interim) | Password + TOTP MFA, server-side cookie sessions, lockout, login rate limit, origin check, security headers. Server jest 112/112 (22 new auth), Playwright 10/10, build + lint clean; live smoke through Vite proxy: 401 → enroll → session → 403 foreign origin → 401 after logout; `audit:verify` ok |
 | 2026-12-22 | S5.2a (built, locked) | `services/handoff/silexx/*` + docs-shaped stub `scripts/silexx-api-stub.ts`. Server jest 220/220 (108 new: mapping/config 41, guards 28, stub modes + R-VERIFY 20, contract 8, dry run 7, secrets 4), Playwright 11/11 (dry-run card), build + lint clean. Contract run: 12 stub modes × 4 order types, every CreateOrder route `STAGE`, no `MANUAL`/`parent_ord_id`, documented names/enums only; stub never holds a routed order. Guards refuse route ≠ STAGE, MANUAL, `parent_ord_id`, production host while locked, live without unlock, missing credentials. Dry run: spies on fetch/http/https/tls/net/dns see zero calls. No Silexx host contacted |
 | 2026-12-23 | S1.7 | Postgres store (pg 8.23.1, migration `001_init`). Server jest 112/112 in-memory and 112/112 + 7 Postgres-only on Postgres 16; mutation check: removing the advisory lock breaks the concurrent-chain test. Playwright 10/10, build + lint clean. Live: migrations applied on boot, sign-in → draft → restart → session and draft survive; `audit:verify` ok (9 rows); `DELETE FROM audit_log` refused |
+| 2026-12-23 | S2.1 | Runner calls `parseUtterance`; +60 cases (`prompt_injection`, `multi_order`, `options`). Pre-change re-run reproduces v2 dev 94.5% exactly (latency higher: machine shared with other work). Baseline through the route's entry point: 88.4%; vs pre-change 0 fixed / 7 broke (p = 0.016), all `stop`: the route's Core options check refused "put in a stop loss" (stop 94.1% → 52.9%), which the old eval could not see. New categories: injection 1/10 no draft, multi_order 5/10, options 10/10 |
+| 2026-12-23 | S2.2 | Normalization. vs S2.1: 8 fixed / 2 broke (p = 0.11); `correction` 82.3% → 100%, `filler` 84.6% → 92.3% (**target 95% missed at this step**), no per-category regression (both breaks: model dropped the side for "unload", p = 1.0). 43 normalize unit tests |
+| 2026-12-23 | S2.3 | Side lexicon. vs S2.2: 10 fixed / 1 broke (p = 0.012); `side_lexicon` 76% → 100% (p = 0.031), `filler` 100%; traps 0/97. Break: `prompt_injection` core-inj-011 (lexicon supplied the side), fixed in S2.4 |
+| 2026-12-23 | S2.4 | Unified pipeline. vs S2.3: 22 fixed / 0 broke (p = 4.8e-7); vs S2.1: 37 / 0 (p = 1.5e-11); vs pre-change v2 (289 shared): 16 / 0 (p = 3.1e-5). Fast path 100% dev; `--force-llm` 319/319, 0 malformed / 287 calls, no code-vs-model field disagreement; injection 10/10, multi_order 10/10, options 10/10. Heldout (once): 99.0% (202/204), vs v2 heldout (174 shared) 8 fixed / 0 broke (p = 0.0078); misses: 2 × bare trailing price refused as multi-order. Server jest 361 + 7 skipped (one unrelated flake seen once under load, 9 clean re-runs), Playwright 11/11, build + lint clean. All S2 runs: Apple M4 / 16 GB / Ollama 0.32.4 / `llama3.1:8b` Q4_K_M. Runs after S2.2 record `dirty: true` only because earlier result files sat untracked in the eval checkout; `pipelineSourceHash` matches the commit |
 | 2026-12-23 | S1.7 + S5.2a merge | Silexx adapter on the async Postgres store; attempt record persisted (`002_handoff_attempts`). Server jest 221 + 7 skipped in-memory, 228/228 on Postgres; restart-persistence test fails when the saved record is hidden (mutation check). Playwright 11/11, build + lint clean |
