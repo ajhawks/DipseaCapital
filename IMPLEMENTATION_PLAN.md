@@ -555,6 +555,19 @@ dashboard, migrations on deploy, health check, `COOKIE_SECURE`/HSTS/`ALLOWED_ORI
 set to the Render URL, `SILEXX_MODE=off` with no Silexx credentials on Render.
 Local HTTPS via mkcert so dev matches hosted. Backups/restore drill stay in scope
 for the pilot, not this sprint.
+*Status 2026-12-22 (Revision 3 part built):* `Dockerfile` (multi-stage, Node 22
+slim, non-root, one origin: Express serves the built client with a page CSP and
+SPA fallback), `.dockerignore`, `render.yaml` (Docker web service + Render
+Postgres 16, private network only, deploy after CI checks pass, health check
+`/api/health`, Google secrets `sync: false`, `SILEXX_MODE=off`, `ENABLE_NLP=false`),
+`server/src/deploy/` (PUBLIC_URL/ALLOWED_ORIGINS from `RENDER_EXTERNAL_URL`,
+`TRUST_PROXY=1` parsed as a hop count, refuses to start in production without
+DATABASE_URL / https PUBLIC_URL, or on Render with any Silexx setting or NLP on),
+SIGTERM/SIGINT drain with a 20 s cap, opt-in mkcert HTTPS in Vite, CI `docker`
+job (build + smoke run), `docs/deploy-render.md`. Open: the owner creates the
+Blueprint and does the first hosted sign-in; check after first deploy that logged
+client IPs are real (one proxy hop assumed). Backups/restore drill, staging and
+D10 remain for the pilot.
 
 **S4.3 ⬜ [V1] Settings + history.** After S1.2, S4.1. Per-user defaults seeded from
 built-ins (seeding never overwrites saved values). Drafts snapshot the settings
@@ -763,3 +776,4 @@ S3.3 text entry, Core multi-order/options refusals. Not touched: `services/nlp`
 | 2026-12-23 | S1.7 + S5.2a merge | Silexx adapter on the async Postgres store; attempt record persisted (`002_handoff_attempts`). Server jest 221 + 7 skipped in-memory, 228/228 on Postgres; restart-persistence test fails when the saved record is hidden (mutation check). Playwright 11/11, build + lint clean |
 | 2026-12-23 | S4.1 (Google + TOTP) | openid-client 6.9.1; migration `003_google_signin`. auth.test 34 (mock OIDC: PKCE/state/nonce, 4 wrong-domain cases, allowlist, Google-account binding, single-use callback, replay, backup code once, lockout, step-up admin, reset/disable end sessions, no secrets in audit). Server jest 233 + 7 skipped in-memory (×3 runs), 240/240 on Postgres. Playwright 12/12 (Google flow, wrong-domain message, session expiry). Live through Vite proxy with mock provider: start → callback → enroll → 10 backup codes → drafts 200; Gmail → `wrong_domain`. Real Google not yet tried |
 | 2026-12-23 | S3.8 (final UI) | C structure + B style in `client/src/ui/final/`; variants A/B/C/classic, switcher, `VoiceOrderPanel`, old `DraftCard` and its helpers removed; one Playwright project again. Playwright 12/12, build + lint clean. Eight 1440×900 screenshots in `docs/ui-variants/final/` (empty, warning, dry run, clarification, uncertain, sign-in, enrollment, admin) |
+| 2026-12-22 | S4.6 (Rev 3: Render) | Docker image 382 MB (node:22-bookworm-slim, uid 1000 `node`); run against local Postgres: migrations `001`–`003` applied on boot, `/api/health` 200, `/` serves the client with page CSP (headless Chromium: sign-in page renders, Inter font loads, no CSP violations), `/api/auth/session` 401, `/api/nope` JSON 404, Google start without keys → 302 `/?signin_error=unavailable`, `npm run user … add` + `audit:verify` work in the container, `docker stop` → `server_stop` SIGTERM exit 0; refusals shown for Render + Silexx settings and non-localhost http. Server jest 247 + 7 skipped in-memory (14 new in `deploy.test.ts`, incl. `TRUST_PROXY=1` previously treated as an IP and never trusted), 254/254 on Postgres; Playwright 12/12; build + lint clean; Vite HTTPS opt-in served 200 with a test cert |
