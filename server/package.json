@@ -14,6 +14,7 @@
     "eval:generate": "tsx eval/generate.mts",
     "audit:verify": "tsx scripts/audit-verify.mts",
     "silexx:stub": "node scripts/silexx-stub.mjs",
+    "silexx:api-stub": "tsx scripts/silexx-api-stub.ts",
     "user": "tsx scripts/user-admin.mts"
   },
   "dependencies": {

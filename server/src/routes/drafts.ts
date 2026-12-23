@@ -18,7 +18,7 @@ import {
   getDraft,
   listDrafts,
 } from '../services/drafts/draftService.js';
-import { getAvailability, reconcile, startHandoff } from '../services/handoff/handoffService.js';
+import { getAvailability, previewSilexxRequest, reconcile, startHandoff } from '../services/handoff/handoffService.js';
 
 const router = Router();
 
@@ -59,6 +59,20 @@ router.get('/handoff-availability', async (_req, res, next) => {
   try {
     res.json(await getAvailability());
   } catch (err) {
+    next(err);
+  }
+});
+
+// Dry run (S5.2a): the exact Silexx request that would be sent. Read-only; sends nothing.
+router.get('/:id/silexx-request', async (req, res, next) => {
+  try {
+    res.json(await previewSilexxRequest(req.userId as string, req.params['id'] as string));
+  } catch (err) {
+    if (err instanceof DraftError) {
+      const body: ApiError = { error: err.message, code: err.code };
+      res.status(err.status).json(body);
+      return;
+    }
     next(err);
   }
 });

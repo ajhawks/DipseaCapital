@@ -10,6 +10,7 @@ import type {
   ParseRequest,
   ParseResponse,
   SessionResponse,
+  SilexxRequestPreview,
 } from '@silexx/shared';
 
 /** A non-2xx API response. `draft` is the server's current copy when the request was stale. */
@@ -90,3 +91,7 @@ export const handoffDraft = (d: OrderDraft) => draftAction(d.id, 'handoff', { ve
 
 export const reconcileDraft = (d: OrderDraft, manualResult?: ManualCheckResult) =>
   draftAction(d.id, 'reconcile', manualResult ? { manualResult } : {});
+
+/** Dry run only: the exact Silexx request the server would send for this draft. Nothing is sent. */
+export const fetchSilexxRequest = (d: OrderDraft) =>
+  request<SilexxRequestPreview>('GET', `/api/drafts/${encodeURIComponent(d.id)}/silexx-request`);

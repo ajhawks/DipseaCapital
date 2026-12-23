@@ -1,9 +1,9 @@
-import type { HandoffAvailability, HandoffStatus, ManualCheckResult, OrderDraft, OrderFields } from '@silexx/shared';
+import type { HandoffAvailability, HandoffStatus, ManualCheckResult, OrderDraft, OrderFields, SilexxRequestPreview } from '@silexx/shared';
 import { canonicalJson } from '../audit/chain.js';
-import { DraftError, fieldsOf, publicDraft } from '../drafts/draftService.js';
+import { DraftError, fieldsOf, getDraft, publicDraft } from '../drafts/draftService.js';
 import { getStore, type StoredDraft, type Tx } from '../store/store.js';
 import type { PopulateResult, SilexxAdapter, TicketSnapshot } from './adapter.js';
-import { adapterFromEnv } from './httpAdapter.js';
+import { buildDryRunPreview, silexxRuntime } from './silexx/index.js';
 
 /**
  * Handoff state machine (S1.4) with the R-VERIFY success rules.
@@ -23,17 +23,33 @@ export function setAdapter(adapter: SilexxAdapter | null | undefined): void {
 }
 
 function adapter(): SilexxAdapter | undefined {
-  return adapterOverride === undefined ? adapterFromEnv() : (adapterOverride ?? undefined);
+  return adapterOverride === undefined ? silexxRuntime(blockedReason).adapter : (adapterOverride ?? undefined);
+}
+
+/** Admin flag or tripped kill switch. Can only disable handoff, never bypass a safeguard. */
+function blockReasonIn(tx: Tx): string | undefined {
+  if (process.env['HANDOFF_DISABLED'] === 'true') return 'Silexx handoff is disabled by an administrator.';
+  const k = tx.getKillSwitch();
+  if (k.tripped) return `Silexx handoff is disabled: ${k.reason ?? 'safety stop'}.`;
+  return undefined;
+}
+
+/** The kill switch check the Silexx client runs immediately before every CreateOrder. */
+export async function blockedReason(): Promise<string | undefined> {
+  return getStore().transaction(blockReasonIn);
 }
 
 export const idempotencyKeyOf = (d: OrderDraft): string => `${d.id}:${d.version}:${d.contentHash}`;
 
 function availability(tx: Tx): HandoffAvailability {
-  if (process.env['HANDOFF_DISABLED'] === 'true') return { enabled: false, reason: 'Silexx handoff is disabled by an administrator.' };
-  const k = tx.getKillSwitch();
-  if (k.tripped) return { enabled: false, reason: `Silexx handoff is disabled: ${k.reason ?? 'safety stop'}.` };
-  if (!adapter()) return { enabled: false, reason: 'Silexx is not configured on this server.' };
-  return { enabled: true };
+  const mode = adapterOverride === undefined ? { silexxMode: silexxRuntime(blockedReason).mode } : {};
+  const blocked = blockReasonIn(tx);
+  if (blocked) return { enabled: false, reason: blocked, ...mode };
+  if (!adapter()) {
+    const reason = adapterOverride === undefined ? silexxRuntime(blockedReason).unavailableReason : undefined;
+    return { enabled: false, reason: reason ?? 'Silexx is not configured on this server.', ...mode };
+  }
+  return { enabled: true, ...mode };
 }
 
 export async function getAvailability(): Promise<HandoffAvailability> {
@@ -82,29 +98,43 @@ async function classify(a: SilexxAdapter, confirmed: OrderFields, key: string, r
   }
 
   const ticket = { silexxTicketId: result.ticketId };
+  const inferred = result.identityInferred === true;
   if (!(a.capabilities.lookup && a.capabilities.readBack && a.lookup)) {
-    return { handoff: status('populated_unverified', ticket) };
+    return { handoff: status('populated_unverified', ticket, inferred ? INFERRED_MESSAGE : MESSAGES.populated_unverified) };
   }
   let snap: TicketSnapshot | 'absent';
   try {
-    snap = await a.lookup(key);
+    snap = await a.lookup(key, { fields: confirmed, ticketId: result.ticketId });
   } catch {
     return { handoff: status('populated_unverified', ticket, `Read-back failed. ${MESSAGES.populated_unverified}`) };
   }
   if (snap === 'absent') {
     return { handoff: status('uncertain', ticket, `Silexx returned a ticket ID but read-back can't find it. ${MESSAGES.uncertain}`) };
   }
-  return verdictFromSnapshot(confirmed, key, snap, at);
+  return verdictFromSnapshot(confirmed, key, snap, at, inferred);
 }
 
-function verdictFromSnapshot(confirmed: OrderFields, key: string, snap: TicketSnapshot, at: string): Outcome {
-  const fieldsMatch = sameFields(snap.fields, confirmed);
+/** A ticket found by matching fields after an ambiguous send: maybe not ours, so never "verified". */
+const INFERRED_MESSAGE =
+  "Silexx didn't confirm the order, but a matching staged ticket appeared. The app can't be sure it is this draft's ticket: check it in Silexx before submitting. Not submitted.";
+
+function verdictFromSnapshot(confirmed: OrderFields, key: string, snap: TicketSnapshot, at: string, inferred = false): Outcome {
+  // An adapter that compared against exactly what it sent (S5.2a) knows best.
+  const fieldsMatch = snap.fieldsMatch ?? sameFields(snap.fields, confirmed);
   const base = { idempotencyKey: key, silexxTicketId: snap.ticketId, updatedAt: at };
-  const readBack = { status: snap.status, fieldsMatch };
+  const readBack = {
+    status: snap.status,
+    fieldsMatch,
+    ...(snap.mismatchedFields?.length ? { mismatchedFields: snap.mismatchedFields } : {}),
+    ...(inferred || snap.identityInferred ? { identityInferred: true } : {}),
+  };
   if (snap.status !== 'draft') {
     return { handoff: { ...base, state: 'safety_violation', message: MESSAGES.safety_violation }, readBack, safetyViolation: true };
   }
   if (!fieldsMatch) return { handoff: { ...base, state: 'mismatch', message: MESSAGES.mismatch }, readBack };
+  if (inferred || snap.identityInferred) {
+    return { handoff: { ...base, state: 'populated_unverified', message: INFERRED_MESSAGE }, readBack };
+  }
   return { handoff: { ...base, state: 'populated_verified', verifiedBy: 'read_back', message: MESSAGES.populated_verified }, readBack };
 }
 
@@ -209,7 +239,7 @@ export async function reconcile(userId: string, id: string, manualResult?: Manua
     }
     let snap: TicketSnapshot | 'absent';
     try {
-      snap = await a.lookup(key);
+      snap = await a.lookup(key, { fields: fieldsOf(d0), ...(d0.handoff.silexxTicketId ? { ticketId: d0.handoff.silexxTicketId } : {}) });
     } catch {
       throw new DraftError(503, 'HANDOFF_DISABLED', 'Silexx lookup failed. The outcome is still unknown; check Silexx manually.', publicDraft(d0));
     }
@@ -247,6 +277,18 @@ export async function sweepInProgress(): Promise<number> {
     }
     return stuck.length;
   });
+}
+
+/**
+ * Dry run (S5.2a): the exact CreateOrder the adapter would send for this draft.
+ * Read-only: builds and guards the request, sends nothing, changes nothing.
+ */
+export async function previewSilexxRequest(userId: string, id: string): Promise<SilexxRequestPreview> {
+  const d = await getDraft(userId, id);
+  if (silexxRuntime(blockedReason).mode !== 'dry_run') {
+    throw new DraftError(409, 'INVALID_STATE', 'Silexx dry run is not enabled on this server.', d);
+  }
+  return buildDryRunPreview(d.id, d.version, fieldsOf(d));
 }
 
 export async function resetKillSwitch(adminId: string, note: string): Promise<void> {
