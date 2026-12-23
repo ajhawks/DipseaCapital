@@ -39,13 +39,18 @@ export const sessionCookieMaxAge = (): number => sessionLimits().absoluteMs;
 
 /** Fail closed: no live, fully signed-in session → 401. */
 export const authMiddleware: RequestHandler = (req, res, next): void => {
-  const session = useSession(readCookie(req.headers.cookie, SESSION_COOKIE), 'authenticated');
-  if (!session) {
-    const body: ApiError = { error: 'Your session has ended. Sign in again; your drafts are saved.', code: 'UNAUTHORIZED' };
-    res.status(401).json(body);
-    return;
-  }
-  req.userId = session.userId;
-  req.sessionId = session.id;
-  next();
+  useSession(readCookie(req.headers.cookie, SESSION_COOKIE), 'authenticated').then(
+    (session) => {
+      if (!session) {
+        const body: ApiError = { error: 'Your session has ended. Sign in again; your drafts are saved.', code: 'UNAUTHORIZED' };
+        res.status(401).json(body);
+        return;
+      }
+      req.userId = session.userId;
+      req.sessionId = session.id;
+      next();
+    },
+    // A store failure fails closed: the error handler returns 500, never a session.
+    (err: unknown) => next(err),
+  );
 };

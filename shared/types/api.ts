@@ -82,9 +82,34 @@ export interface DraftListResponse {
   drafts: OrderDraft[];
 }
 
+export type SilexxMode = 'off' | 'dry_run' | 'stub' | 'live';
+
 export interface HandoffAvailability {
   enabled: boolean;
   reason?: string;
+  /** How the server's Silexx adapter is configured. `dry_run` builds requests and sends nothing. */
+  silexxMode?: SilexxMode;
+}
+
+/**
+ * Dry run (S5.2a): the exact Silexx CreateOrder request the server would send
+ * for a draft, built and guarded like a real send but never sent. The account,
+ * host and token are placeholders; they never reach the browser.
+ */
+export interface SilexxRequestPreview {
+  mode: 'dry_run';
+  sent: false;
+  draftId: string;
+  version: number;
+  method?: 'POST';
+  url?: string;
+  headers?: Record<string, string>;
+  body?: Record<string, unknown>;
+  /** Which parts were replaced by placeholders. */
+  redacted: string[];
+  notes: string[];
+  /** Why no request could be built for this draft. */
+  refusal?: string;
 }
 
 export interface LoginRequest {

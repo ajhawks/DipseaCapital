@@ -2,9 +2,10 @@ import type { OrderFields } from '@silexx/shared';
 import type { AdapterCapabilities, PopulateResult, SilexxAdapter, TicketSnapshot } from './adapter.js';
 
 /**
- * HTTP adapter for the local Silexx stub (`scripts/silexx-stub.mjs`). The real
- * endpoint shapes are unknown until D1; this exists so the state machine can be
- * exercised end to end. Capabilities come from configuration, not assumptions.
+ * Generic HTTP adapter for the S1.4 state-machine stub (`scripts/silexx-stub.mjs`).
+ * It exercises every R-VERIFY outcome end to end in tests. It is not the Silexx
+ * adapter (that is `silexx/silexxAdapter.ts`, S5.2a), is not wired to the
+ * environment, and refuses any host other than loopback.
  */
 
 const TICKET_STATUSES = new Set(['draft', 'submitted', 'working', 'routed', 'filled']);
@@ -28,6 +29,10 @@ export class HttpSilexxAdapter implements SilexxAdapter {
     private readonly timeoutMs: number,
     capabilities: AdapterCapabilities = capabilitiesFromEnv(),
   ) {
+    const host = new URL(baseUrl).hostname;
+    if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host)) {
+      throw new Error('HttpSilexxAdapter only talks to a local stub on loopback.');
+    }
     this.capabilities = capabilities;
   }
 
@@ -84,12 +89,4 @@ export class HttpSilexxAdapter implements SilexxAdapter {
     const status = typeof b.status === 'string' && TICKET_STATUSES.has(b.status) ? (b.status as TicketSnapshot['status']) : 'unknown';
     return { ticketId: b.silexxTicketId, fields: b.fields as OrderFields, status };
   }
-}
-
-export function adapterFromEnv(): SilexxAdapter | undefined {
-  const baseUrl = process.env['SILEXX_API_URL'];
-  const apiKey = process.env['SILEXX_API_KEY'];
-  if (!baseUrl || !apiKey) return undefined;
-  const timeout = Number(process.env['SILEXX_TIMEOUT_MS']);
-  return new HttpSilexxAdapter(baseUrl, apiKey, Number.isFinite(timeout) && timeout > 0 ? timeout : 5_000);
 }

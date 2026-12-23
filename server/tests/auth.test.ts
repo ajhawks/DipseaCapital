@@ -4,10 +4,10 @@ import type { Server } from 'node:http';
 import { createApp } from '../src/app.js';
 import { createUser } from '../src/services/auth/authService.js';
 import { hashPassword, passwordProblem, verifyPassword } from '../src/services/auth/passwords.js';
-import { clearSessions } from '../src/services/auth/sessions.js';
 import { base32Decode, base32Encode, stepAt, totpCode, verifyTotp } from '../src/services/auth/totp.js';
 import { createDrafts } from '../src/services/drafts/draftService.js';
-import { setStore, Store } from '../src/services/store/store.js';
+import type { Store } from '../src/services/store/store.js';
+import { closeStores, freshStore } from './helpers/store.js';
 
 // ── primitives ────────────────────────────────────────────────────────────────
 
@@ -115,14 +115,13 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
-afterAll(() => {
+afterAll(async () => {
   server.close();
+  await closeStores();
 });
 
-beforeEach(() => {
-  store = new Store();
-  setStore(store);
-  clearSessions();
+beforeEach(async () => {
+  store = await freshStore();
   process.env['LOGIN_RATE_LIMIT_PER_MINUTE'] = '10000';
   delete process.env['SESSION_IDLE_MINUTES'];
 });
@@ -165,7 +164,7 @@ describe('sign-in', () => {
     expect((await c.call('GET', '/api/auth/session')).json['userId']).toBe('alice');
     expect((await c.call('GET', '/api/drafts')).status).toBe(200);
 
-    const events = store.auditRows().map((r) => r.event);
+    const events = (await store.auditRows()).map((r) => r.event);
     expect(events).toEqual(expect.arrayContaining(['AUTH_USER_CREATED', 'AUTH_LOGIN_FAILED', 'AUTH_MFA_ENROLLED', 'AUTH_LOGIN_SUCCEEDED']));
   });
 
@@ -199,7 +198,7 @@ describe('sign-in', () => {
     const locked = await new Client().call('POST', '/api/auth/login', { username: 'dave', password: PASSWORD });
     expect(locked.status).toBe(423);
     expect(locked.json['code']).toBe('ACCOUNT_LOCKED');
-    expect(store.auditRows().map((r) => r.event)).toContain('AUTH_ACCOUNT_LOCKED');
+    expect((await store.auditRows()).map((r) => r.event)).toContain('AUTH_ACCOUNT_LOCKED');
   });
 
   it('expiry mid-review blocks confirm; drafts survive re-login', async () => {
@@ -254,7 +253,7 @@ describe('sign-in', () => {
 
   it('never stores secrets or passwords in the audit log', async () => {
     const { secret } = await signUpAndIn('ivan');
-    const audit = JSON.stringify(store.auditRows());
+    const audit = JSON.stringify(await store.auditRows());
     expect(audit).not.toContain(PASSWORD);
     expect(audit).not.toContain(secret);
   });

@@ -65,7 +65,7 @@ export function hashRow(row: Omit<AuditRow, 'hash'>): string {
 }
 
 export function buildRow(
-  prev: AuditRow | undefined,
+  prev: Pick<AuditRow, 'seq' | 'hash'> | undefined,
   entry: { userId: string; event: AuditEvent; draftId?: string; data?: AuditData },
   at: string,
 ): AuditRow {

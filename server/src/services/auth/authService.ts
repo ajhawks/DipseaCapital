@@ -39,19 +39,19 @@ export async function createUser(username: string, password: string, createdBy: 
   const problem = passwordProblem(password, id);
   if (problem) throw new AuthError(400, 'INVALID_REQUEST', problem);
   const passwordHash = await hashPassword(password);
-  await getStore().transaction((tx) => {
-    if (tx.getUser(id)) throw new AuthError(409, 'INVALID_STATE', `User "${id}" already exists.`);
-    tx.putUser({ id, username: id, passwordHash, failedAttempts: 0, createdAt: tx.now() });
-    tx.audit({ userId: createdBy, event: 'AUTH_USER_CREATED', data: { user: id } });
+  await getStore().transaction(async (tx) => {
+    if (await tx.getUser(id)) throw new AuthError(409, 'INVALID_STATE', `User "${id}" already exists.`);
+    await tx.putUser({ id, username: id, passwordHash, failedAttempts: 0, createdAt: tx.now() });
+    await tx.audit({ userId: createdBy, event: 'AUTH_USER_CREATED', data: { user: id } });
   });
 }
 
 /** Count a failure and lock the account when it reaches the threshold. */
 async function recordFailure(id: string, stage: 'password' | 'mfa', ip: string | undefined): Promise<void> {
-  await getStore().transaction((tx) => {
-    const u = tx.getUser(id);
+  await getStore().transaction(async (tx) => {
+    const u = await tx.getUser(id);
     if (!u) {
-      tx.audit({ userId: id, event: 'AUTH_LOGIN_FAILED', data: { stage, reason: 'unknown_user', ip } });
+      await tx.audit({ userId: id, event: 'AUTH_LOGIN_FAILED', data: { stage, reason: 'unknown_user', ip } });
       return;
     }
     const failedAttempts = u.failedAttempts + 1;
@@ -61,9 +61,9 @@ async function recordFailure(id: string, stage: 'password' | 'mfa', ip: string |
       failedAttempts: locks ? 0 : failedAttempts,
       ...(locks ? { lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() } : {}),
     };
-    tx.putUser(updated);
-    tx.audit({ userId: id, event: 'AUTH_LOGIN_FAILED', data: { stage, failedAttempts, ip } });
-    if (locks) tx.audit({ userId: id, event: 'AUTH_ACCOUNT_LOCKED', data: { until: updated.lockedUntil, ip } });
+    await tx.putUser(updated);
+    await tx.audit({ userId: id, event: 'AUTH_LOGIN_FAILED', data: { stage, failedAttempts, ip } });
+    if (locks) await tx.audit({ userId: id, event: 'AUTH_ACCOUNT_LOCKED', data: { until: updated.lockedUntil, ip } });
   });
 }
 
@@ -91,15 +91,15 @@ export async function loginWithPassword(
   }
   assertUsable(user);
 
-  const pending = createSession(id, 'awaiting_mfa');
+  const pending = await createSession(id, 'awaiting_mfa');
   if (user.totpSecret) return { pending, response: { next: 'mfa' } };
 
   // Not enrolled yet: keep one pending secret so the QR stays the same across retries.
-  const secret = await getStore().transaction((tx) => {
-    const u = tx.getUser(id) as StoredUser;
+  const secret = await getStore().transaction(async (tx) => {
+    const u = (await tx.getUser(id)) as StoredUser;
     if (u.pendingTotpSecret) return u.pendingTotpSecret;
     const s = newTotpSecret();
-    tx.putUser({ ...u, pendingTotpSecret: s });
+    await tx.putUser({ ...u, pendingTotpSecret: s });
     return s;
   });
   const uri = otpauthUri(secret, id, ISSUER);
@@ -111,12 +111,12 @@ export async function loginWithPassword(
 
 /** Step 2. Verifies the authenticator code (and completes enrollment) and issues a full session. */
 export async function completeMfa(pendingId: string | undefined, code: string, ip: string | undefined): Promise<Session> {
-  const pending = useSession(pendingId, 'awaiting_mfa');
+  const pending = await useSession(pendingId, 'awaiting_mfa');
   if (!pending) throw new AuthError(401, 'SESSION_EXPIRED', 'Your sign-in timed out. Enter your password again.');
   const id = pending.userId;
 
-  const outcome = await getStore().transaction((tx) => {
-    const u = tx.getUser(id);
+  const outcome = await getStore().transaction(async (tx) => {
+    const u = await tx.getUser(id);
     assertUsable(u);
     const enrolling = !u.totpSecret;
     const secret = u.totpSecret ?? u.pendingTotpSecret;
@@ -124,9 +124,9 @@ export async function completeMfa(pendingId: string | undefined, code: string, i
     const step = verifyTotp(secret, code.trim(), nowSeconds(), u.totpLastStep);
     if (step === null) return 'bad_code' as const;
     const { pendingTotpSecret: _p, lockedUntil: _l, ...rest } = u;
-    tx.putUser({ ...rest, totpSecret: secret, totpLastStep: step, failedAttempts: 0 });
-    if (enrolling) tx.audit({ userId: id, event: 'AUTH_MFA_ENROLLED', data: { ip } });
-    tx.audit({ userId: id, event: 'AUTH_LOGIN_SUCCEEDED', data: { ip } });
+    await tx.putUser({ ...rest, totpSecret: secret, totpLastStep: step, failedAttempts: 0 });
+    if (enrolling) await tx.audit({ userId: id, event: 'AUTH_MFA_ENROLLED', data: { ip } });
+    await tx.audit({ userId: id, event: 'AUTH_LOGIN_SUCCEEDED', data: { ip } });
     return 'ok' as const;
   });
 
@@ -135,36 +135,36 @@ export async function completeMfa(pendingId: string | undefined, code: string, i
     throw new AuthError(401, 'INVALID_CODE', 'That code is not valid. Check your authenticator app and try again.');
   }
   // New id after authentication, so a pre-login id can never become a signed-in one.
-  destroySession(pending.id);
+  await destroySession(pending.id);
   return createSession(id, 'authenticated');
 }
 
 export async function logout(sessionId: string | undefined, userId: string | undefined, ip: string | undefined): Promise<void> {
-  destroySession(sessionId);
-  if (userId) await getStore().transaction((tx) => tx.audit({ userId, event: 'AUTH_LOGOUT', data: { ip } }));
+  await destroySession(sessionId);
+  if (userId) await getStore().transaction(async (tx) => tx.audit({ userId, event: 'AUTH_LOGOUT', data: { ip } }));
 }
 
 /** Admin: clear a user's authenticator so they enroll again at next sign-in (lost phone). */
 export async function resetMfa(username: string, by: string): Promise<void> {
   const id = userIdOf(username);
-  await getStore().transaction((tx) => {
-    const u = tx.getUser(id);
+  await getStore().transaction(async (tx) => {
+    const u = await tx.getUser(id);
     if (!u) throw new AuthError(404, 'NOT_FOUND', `No user "${id}".`);
     const { totpSecret: _t, pendingTotpSecret: _p, totpLastStep: _s, ...rest } = u;
-    tx.putUser(rest);
-    tx.audit({ userId: by, event: 'AUTH_MFA_ENROLLED', data: { user: id, reset: true } });
+    await tx.putUser(rest);
+    await tx.audit({ userId: by, event: 'AUTH_MFA_ENROLLED', data: { user: id, reset: true } });
   });
-  destroyUserSessions(id);
+  await destroyUserSessions(id);
 }
 
 /** Admin: lift a lockout early. */
 export async function unlockUser(username: string, by: string): Promise<void> {
   const id = userIdOf(username);
-  await getStore().transaction((tx) => {
-    const u = tx.getUser(id);
+  await getStore().transaction(async (tx) => {
+    const u = await tx.getUser(id);
     if (!u) throw new AuthError(404, 'NOT_FOUND', `No user "${id}".`);
     const { lockedUntil: _l, ...rest } = u;
-    tx.putUser({ ...rest, failedAttempts: 0 });
-    tx.audit({ userId: by, event: 'AUTH_ACCOUNT_LOCKED', data: { user: id, unlocked: true } });
+    await tx.putUser({ ...rest, failedAttempts: 0 });
+    await tx.audit({ userId: by, event: 'AUTH_ACCOUNT_LOCKED', data: { user: id, unlocked: true } });
   });
 }
